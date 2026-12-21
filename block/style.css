@@ -1,0 +1,35 @@
+.letterrip-signup-inline {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: .75em;
+	margin-block-end: 1em;
+}
+
+.letterrip-signup-inline > p {
+	margin: 0;
+}
+
+.letterrip-signup-inline .letterrip-signup-field {
+	flex: 1 1 7rem;
+	min-inline-size: 0;
+}
+
+.letterrip-signup-inline input {
+	box-sizing: border-box;
+	inline-size: 100%;
+}
+
+.letterrip-signup-field .letterrip-signup-label-hidden {
+	position: absolute;
+	inline-size: 1px;
+	block-size: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+.letterrip-signup-fields .letterrip-signup-field > label {
+	font-size: .875rem;
+	line-height: 1.4;
+}

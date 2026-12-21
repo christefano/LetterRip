@@ -1,0 +1,29 @@
+( function () {
+	'use strict';
+
+	const dialog = document.getElementById( 'letterrip-delete-field-dialog' );
+	if ( ! dialog ) {
+		return;
+	}
+	let pendingForm = null;
+
+	document.addEventListener( 'submit', function ( event ) {
+		const form = event.target;
+		if ( ! form.matches( '[data-letterrip-delete-field]' ) || form.elements.field_confirm.value === '1' ) {
+			return;
+		}
+		event.preventDefault();
+		pendingForm = form;
+		dialog.returnValue = '';
+		dialog.showModal();
+	} );
+
+	dialog.addEventListener( 'close', function () {
+		const form = pendingForm;
+		pendingForm = null;
+		if ( form && dialog.returnValue === 'delete' ) {
+			form.elements.field_confirm.value = '1';
+			form.requestSubmit();
+		}
+	} );
+}() );

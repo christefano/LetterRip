@@ -1,0 +1,82 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "letterrip/signup",
+	"title": "LetterRip newsletter signup",
+	"category": "widgets",
+	"icon": "email",
+	"description": "A signup form for the site newsletter.",
+	"keywords": [
+		"newsletter",
+		"subscribe",
+		"email",
+		"signup"
+	],
+	"textdomain": "letterrip",
+	"attributes": {
+		"first_name": {
+			"type": "boolean",
+			"default": false
+		},
+		"last_name": {
+			"type": "boolean",
+			"default": false
+		},
+		"phone": {
+			"type": "boolean",
+			"default": false
+		},
+		"button": {
+			"type": "string",
+			"default": "Subscribe"
+		},
+		"custom_fields": {
+			"type": "array",
+			"items": {
+				"type": "string"
+			},
+			"default": []
+		},
+		"labels_inside": {
+			"type": "boolean",
+			"default": false
+		},
+		"button_inline": {
+			"type": "boolean",
+			"default": false
+		},
+		"inline_fields": {
+			"type": "array",
+			"items": {
+				"type": "string"
+			},
+			"default": [
+				"first_name",
+				"last_name"
+			]
+		},
+		"field_rows": {
+			"type": "object",
+			"additionalProperties": {
+				"type": "integer",
+				"minimum": 1
+			}
+		},
+		"button_field": {
+			"type": "string"
+		},
+		"topics": {
+			"type": "string",
+			"default": ""
+		}
+	},
+	"supports": {
+		"html": false,
+		"align": [
+			"wide",
+			"full"
+		]
+	},
+	"editorScript": "file:./editor.js",
+	"style": "file:./style.css"
+}

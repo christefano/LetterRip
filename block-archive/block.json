@@ -1,0 +1,25 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "letterrip/archive",
+	"title": "LetterRip newsletter archive",
+	"category": "widgets",
+	"icon": "email-alt",
+	"description": "A list of newsletters published on the web.",
+	"keywords": [
+		"newsletter",
+		"archive",
+		"issues"
+	],
+	"textdomain": "letterrip",
+	"attributes": {
+		"count": {
+			"type": "integer",
+			"default": 10
+		}
+	},
+	"supports": {
+		"html": false
+	},
+	"editorScript": "file:./editor.js"
+}
