@@ -105,43 +105,33 @@ Choose LetterRip when you want a simple, free newsletter that lives in WordPress
 
 The admin screens are simple, intuitive, and no nonsense.
 
-### Newsletters
-
-![LetterRip newsletters admin screen](docs/screenshots/newsletters.jpg)
-
-### Add subscriber
-
-![LetterRip add subscriber form](docs/screenshots/add-subscriber.jpg)
-
-### Add newsletter
-
-![LetterRip add newsletter form](docs/screenshots/add-newsletter.jpg)
-
-### Subscribers
-
-![LetterRip subscribers admin screen](docs/screenshots/subscribers.jpg)
-
-### Custom fields
-
-![LetterRip fields admin screen](docs/screenshots/fields.jpg)
-
-### Templates
-
-![LetterRip templates admin screen](docs/screenshots/templates.jpg)
+<table>
+<tr>
+<td width="50%"><strong>Newsletters</strong><br><img src="docs/screenshots/newsletters.jpg" alt="LetterRip newsletters admin screen" width="800"></td>
+<td width="50%"><strong>Add subscriber</strong><br><img src="docs/screenshots/add-subscriber.jpg" alt="LetterRip add subscriber form" width="800"></td>
+</tr>
+<tr>
+<td width="50%"><strong>Add newsletter</strong><br><img src="docs/screenshots/add-newsletter.jpg" alt="LetterRip add newsletter form" width="800"></td>
+<td width="50%"><strong>Subscribers</strong><br><img src="docs/screenshots/subscribers.jpg" alt="LetterRip subscribers admin screen" width="800"></td>
+</tr>
+<tr>
+<td width="50%"><strong>Custom fields</strong><br><img src="docs/screenshots/fields.jpg" alt="LetterRip fields admin screen" width="800"></td>
+<td width="50%"><strong>Templates</strong><br><img src="docs/screenshots/templates.jpg" alt="LetterRip templates admin screen" width="800"></td>
+</tr>
+</table>
 
 Save any issue as a template from the **Templates** tab. To use your own branded design, paste your HTML into the editor's **Text** tab and save it. The message sits inside one of the 10 email layouts. Use inline styles, because WordPress strips `<style>` blocks and the `<html>` and `<head>` tags when it saves the body.
 
-### Import
-
-![LetterRip import admin screen](docs/screenshots/import.jpg)
-
-### Settings
-
-![LetterRip settings admin screen](docs/screenshots/settings.jpg)
-
-### Signup block editor
-
-![LetterRip signup block settings in the block editor](docs/screenshots/signup-block-editor.jpg)
+<table>
+<tr>
+<td width="50%"><strong>Import</strong><br><img src="docs/screenshots/import.jpg" alt="LetterRip import admin screen" width="800"></td>
+<td width="50%"><strong>Settings</strong><br><img src="docs/screenshots/settings.jpg" alt="LetterRip settings admin screen" width="800"></td>
+</tr>
+<tr>
+<td width="50%"><strong>Signup block editor</strong><br><img src="docs/screenshots/signup-block-editor.jpg" alt="LetterRip signup block settings in the block editor" width="800"></td>
+<td></td>
+</tr>
+</table>
 
 ### Fields
 
