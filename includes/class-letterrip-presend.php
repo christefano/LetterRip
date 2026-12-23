@@ -121,6 +121,7 @@ class LetterRip_Presend {
 			'imported'     => (int) $status[ LetterRip_Rules::STATUS_IMPORTED ],
 			'missing_tag'  => '' === $tag ? 0 : $all - LetterRip_Subscribers::count_subscribed( $tag ),
 			'carrying_tag' => '' === $skip ? 0 : $all - LetterRip_Subscribers::count_subscribed( '', $skip ),
+			'paused'       => LetterRip_Subscribers::count_subscribed( $tag, $skip ) - LetterRip_Subscribers::count_receiving( $tag, $skip ),
 			'tag'          => $tag,
 			'except_tag'   => $skip,
 		);
@@ -130,7 +131,7 @@ class LetterRip_Presend {
 	public static function panel_html( array $row ) {
 		$problems = self::check( $row );
 		$html     = '<div id="letterrip-presend" style="max-width:680px;margin:16px 0;"><h3>' . esc_html__( 'Checks before sending', 'letterrip' ) . '</h3>';
-		$count    = 'draft' === $row['status'] ? LetterRip_Batch::recipient_count( (string) $row['target_tag'], (string) ( $row['exclude_tag'] ?? '' ) ) : (int) $row['recipient_count'];
+		$count    = in_array( $row['status'], array( 'draft', 'scheduled' ), true ) ? LetterRip_Batch::recipient_count( (string) $row['target_tag'], (string) ( $row['exclude_tag'] ?? '' ) ) : (int) $row['recipient_count'];
 		$html    .= '<p>' . esc_html( sprintf( /* translators: %d: subscribers */ _n( 'Recipients: %d subscriber.', 'Recipients: %d subscribers.', $count, 'letterrip' ), $count ) );
 		if ( 'scheduled' === $row['status'] && ! empty( $row['send_at'] ) ) {
 			$html .= ' ' . esc_html( sprintf( /* translators: %s: date and time with time zone */ __( 'Scheduled for %s.', 'letterrip' ), LetterRip_Schedule::label( $row['send_at'] ) ) );
@@ -202,9 +203,11 @@ class LetterRip_Presend {
 					'status' => 'subscribed',
 					'tag'    => $c['except_tag'],
 				),
+				/* translators: %s: tag */
 				sprintf( __( 'Subscribed, carrying the tag %s', 'letterrip' ), $c['except_tag'] )
 			) . ': ' . (int) $c['carrying_tag'] . '</li>';
 		}
+		$list .= '<li>' . esc_html__( 'Paused delivery', 'letterrip' ) . ': ' . (int) $c['paused'] . '</li>';
 		return '<h4>' . esc_html__( 'Left out of this send', 'letterrip' ) . '</h4><ul style="list-style:disc;margin-left:20px;">' . $list . '</ul>';
 	}
 }

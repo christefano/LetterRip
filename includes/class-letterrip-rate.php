@@ -78,7 +78,7 @@ class LetterRip_Rate {
 			self::ERROR_OPTION,
 			array(
 				'at'      => time(),
-				'message' => substr( wp_strip_all_tags( (string) $message ), 0, 300 ),
+				'message' => mb_substr( wp_strip_all_tags( (string) $message ), 0, 300 ),
 			),
 			false
 		);

@@ -55,6 +55,8 @@ class LetterRip_Maintenance {
 			}
 		} while ( count( $rows ) === 100 );
 		LetterRip_Events::prune( LetterRip_Settings::retention_days() );
+		LetterRip_Webhooks::run();
+		LetterRip_Webhooks::prune();
 		LetterRip_Custom_Fields::backfill();
 		self::fix_note_grammar();
 	}

@@ -1,7 +1,7 @@
 <?php
 /**
  * Saved newsletters list table, styled like the Tournaments list: search,
- * status views (All, Draft, Scheduled, Sending, Sent), row actions Edit, Preview,
+ * status views (All, Draft, Scheduled, Sending, Sent), row actions Edit, Open,
  * Duplicate, Send, Trash. Loaded only on the Newsletters screen.
  */
 namespace letterrip;
@@ -37,13 +37,13 @@ class LetterRip_List_Table extends \WP_List_Table {
 		$counts  = LetterRip_Store::count_by_status();
 		$current = isset( $_GET['status'] ) ? sanitize_key( wp_unslash( $_GET['status'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- a list filter, no change is made.
 		$base    = admin_url( 'admin.php?page=' . LetterRip_Admin::PAGE . '&tab=newsletters' );
-		$views   = array( 'all' => sprintf( '<a href="%s"%s>%s <span class="count">(%d)</span></a>', esc_url( $base ), '' === $current ? ' class="current"' : '', esc_html__( 'All', 'letterrip' ), array_sum( $counts ) ) );
+		$views   = array( 'all' => sprintf( '<a href="%s"%s>%s <span class="count">(%d)</span></a>', esc_url( $base ), '' === $current ? ' class="current" aria-current="page"' : '', esc_html__( 'All', 'letterrip' ), array_sum( $counts ) ) );
 		foreach ( $counts as $status => $n ) {
-			$views[ $status ] = sprintf( '<a href="%s"%s>%s <span class="count">(%d)</span></a>', esc_url( add_query_arg( 'status', $status, $base ) ), $current === $status ? ' class="current"' : '', esc_html( LetterRip_Store::status_label( $status ) ), $n );
+			$views[ $status ] = sprintf( '<a href="%s"%s>%s <span class="count">(%d)</span></a>', esc_url( add_query_arg( 'status', $status, $base ) ), $current === $status ? ' class="current" aria-current="page"' : '', esc_html( LetterRip_Store::status_label( $status ) ), $n );
 		}
 		$trashed = LetterRip_Store::count_trashed();
 		if ( $trashed > 0 ) {
-			$views['trash'] = sprintf( '<a href="%s"%s>%s <span class="count">(%d)</span></a>', esc_url( add_query_arg( 'status', 'trash', $base ) ), 'trash' === $current ? ' class="current"' : '', esc_html__( 'Trash', 'letterrip' ), $trashed );
+			$views['trash'] = sprintf( '<a href="%s"%s>%s <span class="count">(%d)</span></a>', esc_url( add_query_arg( 'status', 'trash', $base ) ), 'trash' === $current ? ' class="current" aria-current="page"' : '', esc_html__( 'Trash', 'letterrip' ), $trashed );
 		}
 		return $views;
 	}
@@ -90,7 +90,10 @@ class LetterRip_List_Table extends \WP_List_Table {
 		if ( 'draft' === $item['status'] ) {
 			$actions['nl_edit'] = sprintf( '<a href="%s">%s</a>', esc_url( admin_url( "admin.php?page={$page}&tab=newsletters&nl=edit&id={$id}" ) ), esc_html__( 'Edit', 'letterrip' ) );
 		}
-		$actions['nl_preview']       = sprintf( '<a href="%s">%s</a>', esc_url( admin_url( "admin.php?page={$page}&tab=newsletters&nl=preview&id={$id}" ) ), esc_html__( 'Preview', 'letterrip' ) );
+		$actions['nl_preview']       = sprintf( '<a href="%s">%s</a>', esc_url( admin_url( "admin.php?page={$page}&tab=newsletters&nl=view&id={$id}" ) ), esc_html__( 'Open', 'letterrip' ) );
+		if ( in_array( $item['status'], array( 'sent', 'partial' ), true ) ) {
+			$actions['nl_send_one'] = sprintf( '<a href="%s">%s</a>', esc_url( admin_url( "admin.php?page={$page}&tab=newsletters&nl=view&id={$id}#letterrip-send-one" ) ), esc_html__( 'Send to one person', 'letterrip' ) );
+		}
 		$actions['save_as_template'] = sprintf( '<a href="%s">%s</a>', esc_url( $link( 'save_as_template' ) ), esc_html__( 'Save as template', 'letterrip' ) );
 		$actions['nl_duplicate']     = sprintf( '<a href="%s">%s</a>', esc_url( $link( 'duplicate' ) ), esc_html__( 'Duplicate', 'letterrip' ) );
 		if ( in_array( $item['status'], array( 'sent', 'partial', 'failed' ), true ) ) {
@@ -98,6 +101,9 @@ class LetterRip_List_Table extends \WP_List_Table {
 		}
 		if ( in_array( $item['status'], array( 'draft', 'sending' ), true ) ) {
 			$actions['nl_send'] = sprintf( '<a href="%s">%s</a>', esc_url( admin_url( "admin.php?page={$page}&tab=newsletters&nl=preview&id={$id}" ) ), 'sending' === $item['status'] ? esc_html__( 'Continue sending', 'letterrip' ) : esc_html__( 'Send', 'letterrip' ) );
+		}
+		if ( 'scheduled' === $item['status'] ) {
+			$actions['nl_schedule'] = sprintf( '<a href="%s">%s</a>', esc_url( admin_url( "admin.php?page={$page}&tab=newsletters&nl=preview&id={$id}" ) ), esc_html__( 'Schedule', 'letterrip' ) );
 		}
 		if ( ! in_array( $item['status'], array( 'sending', 'scheduled' ), true ) ) {
 			$actions['trash'] = sprintf( '<a href="%s">%s</a>', esc_url( $link( 'trash' ) ), esc_html__( 'Trash', 'letterrip' ) );

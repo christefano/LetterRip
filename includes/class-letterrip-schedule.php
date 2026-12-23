@@ -117,7 +117,7 @@ class LetterRip_Schedule {
 		if ( ! self::is_future( $ts, time() ) ) {
 			return 'nl_schedule_past';
 		}
-		if ( LetterRip_Batch::recipient_count( (string) $row['target_tag'], isset( $row['exclude_tag'] ) ? (string) $row['exclude_tag'] : '' ) < 1 ) {
+		if ( LetterRip_Subscribers::count_subscribed( (string) $row['target_tag'], isset( $row['exclude_tag'] ) ? (string) $row['exclude_tag'] : '' ) < 1 ) {
 			return 'nl_no_recipients';
 		}
 		global $wpdb;
@@ -206,14 +206,21 @@ class LetterRip_Schedule {
 				. self::form( 'cancel_schedule', $id ) . '<p><button class="button" type="submit">' . esc_html__( 'Cancel schedule', 'letterrip' ) . '</button></p></form>';
 		}
 		$default = ( new \DateTime( 'tomorrow 09:00', wp_timezone() ) )->format( 'Y-m-d\TH:i' );
+		self::enqueue_picker();
 		return '<h3>' . esc_html__( 'Schedule', 'letterrip' ) . '</h3>' . self::form( 'schedule', $id )
-			. '<p><label for="rn-send-at"><strong>' . esc_html__( 'Send at (site time)', 'letterrip' ) . '</strong></label><br><input id="rn-send-at" type="datetime-local" name="send_at" aria-describedby="rn-schedule-zone" required value="' . esc_attr( $default ) . '"> '
+			. '<p><label for="rn-send-at"><strong>' . esc_html__( 'Send at (site time)', 'letterrip' ) . '</strong></label><br><input id="rn-send-at" type="datetime-local" name="send_at" aria-describedby="rn-schedule-zone" data-date-label="' . esc_attr__( 'Send date', 'letterrip' ) . '" data-time-label="' . esc_attr__( 'Send time', 'letterrip' ) . '" required value="' . esc_attr( $default ) . '"> '
 			. '</p><p id="rn-schedule-zone" class="description">' . esc_html( wp_timezone_string() ) . '</p>'
 			. '<p><label for="rn-schedule-occurrence">' . esc_html__( 'Daylight Saving Time', 'letterrip' ) . '</label><br><select id="rn-schedule-occurrence" name="occurrence">'
 			. '<option value="">' . esc_html__( 'Not needed', 'letterrip' ) . '</option>'
-			. '<option value="first">' . esc_html__( 'Before Daylight Saving Time starts', 'letterrip' ) . '</option>'
-			. '<option value="second">' . esc_html__( 'After Daylight Saving Time starts', 'letterrip' ) . '</option></select><br><span class="description">' . esc_html__( 'Select an option only if the send time happens twice on the day the clock changes.', 'letterrip' ) . '</span></p>'
+			. '<option value="first">' . esc_html__( 'Before Daylight Saving Time ends', 'letterrip' ) . '</option>'
+			. '<option value="second">' . esc_html__( 'After Daylight Saving Time ends', 'letterrip' ) . '</option></select><br><span class="description">' . esc_html__( 'Select an option only if the send time happens twice on the day the clock changes.', 'letterrip' ) . '</span></p>'
 			. '<p><button class="button" type="submit">' . esc_html__( 'Schedule', 'letterrip' ) . '</button></p></form>';
+	}
+
+	/** The date picker comes with WordPress. Without JavaScript the browser's own field stays. */
+	protected static function enqueue_picker() {
+		wp_enqueue_script( 'letterrip-schedule-picker', LETTERRIP_URL . 'assets/js/schedule-picker.js', array( 'jquery-ui-datepicker' ), filemtime( LETTERRIP_PATH . 'assets/js/schedule-picker.js' ), true );
+		wp_enqueue_style( 'letterrip-datepicker', LETTERRIP_URL . 'assets/css/datepicker.css', array(), filemtime( LETTERRIP_PATH . 'assets/css/datepicker.css' ) );
 	}
 
 	protected static function form( $action, $id ) {

@@ -115,7 +115,7 @@ class LetterRip_Sender {
 		$html_body = $body;
 		$pixel     = '';
 		if ( self::tracks( $newsletter, $subscriber, $track ) ) { // Only a real send: a preview or test message has no subscriber id.
-			$raw       = LetterRip_Tracking::rewrite( $source, (int) $newsletter['id'], (int) $subscriber['id'] );
+			$raw       = LetterRip_Tracking::rewrite( $source, $newsletter, (int) $subscriber['id'] );
 			$html_body = LetterRip_Rules::apply_tags( LetterRip_Email_Layout::captions( $raw ), $html_v );
 			$pixel     = LetterRip_Tracking::pixel_html( (int) $newsletter['id'], (int) $subscriber['id'] );
 		}

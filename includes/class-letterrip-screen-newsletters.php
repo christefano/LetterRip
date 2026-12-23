@@ -30,6 +30,10 @@ class LetterRip_Screen_Newsletters {
 	public static function editor( $id ) {
 		$row = $id ? LetterRip_Store::get( $id ) : null;
 		LetterRip_Weekly::opened( $id );
+		if ( $row && in_array( $row['status'], array( 'sent', 'partial' ), true ) && LetterRip_Editions::post_id( $id ) ) {
+			self::correct_edition( $row );
+			return;
+		}
 		if ( $id && ( ! $row || 'draft' !== $row['status'] ) ) {
 			echo '<p>' . esc_html__( 'That newsletter was not found, or it can no longer be edited.', 'letterrip' ) . '</p>';
 			return;
@@ -39,6 +43,8 @@ class LetterRip_Screen_Newsletters {
 		$body          = $row ? $row['body'] : LetterRip_Templates::starter( $tpl );
 		$saved         = $row ? null : LetterRip_Templates::custom_for_slug( $tpl );
 		$start_subject = $saved ? $saved['subject'] : '';
+		$blocks        = LetterRip_Blocks::decode( $row['blocks'] ?? '' );
+		$composer      = isset( $_GET['composer'] ) ? '1' === $_GET['composer'] : '' !== (string) ( $row['blocks'] ?? '' ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- which editor to show, nothing is saved.
 		echo '<h2>' . esc_html( $row ? __( 'Edit newsletter', 'letterrip' ) : __( 'New newsletter', 'letterrip' ) ) . '</h2>';
 		if ( ! $row ) {
 			// One flex row: equal-height buttons, aligned on one line, wrapping when there are many.
@@ -54,7 +60,7 @@ class LetterRip_Screen_Newsletters {
 								'tab'      => 'newsletters',
 								'nl'       => 'edit',
 								'template' => $slug,
-							)
+							) + ( $composer ? array( 'composer' => 1 ) : array() )
 						)
 					),
 					esc_html( $label )
@@ -68,19 +74,22 @@ class LetterRip_Screen_Newsletters {
 		echo '<p><label for="rn-target-tag"><strong>' . esc_html__( 'Send to', 'letterrip' ) . '</strong></label><br>' . self::audience_select( $row ? (string) $row['target_tag'] : '' ) . '</p>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- audience_select() escapes the option values and labels.
 		echo '<p><label for="rn-exclude-tag"><strong>' . esc_html__( 'Except tag', 'letterrip' ) . '</strong></label><br>' . self::exclude_select( $row && isset( $row['exclude_tag'] ) ? (string) $row['exclude_tag'] : '' ) . '</p>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- exclude_select() escapes the option values and labels.
 		self::layout_fields( $row );
-		self::editor_designs();
+		if ( ! $composer ) {
+			self::editor_designs();
+		}
 		self::editor_problem( $row );
 		echo '<h3>' . esc_html__( 'Message', 'letterrip' ) . '</h3>';
-		LetterRip_Content::render_panel();
-		wp_editor(
-			$body,
-			'letterrip_newsletter_body',
-			array(
-				'textarea_name' => 'body',
-				'media_buttons' => true,
-				'textarea_rows' => 16,
-			)
-		);
+		LetterRip_Blocks::switch_link( $id, $tpl, $composer );
+		if ( $composer ) {
+			LetterRip_Blocks::render_composer( $blocks ? $blocks : LetterRip_Blocks::from_html( $body ) );
+		} else {
+			LetterRip_Content::render_panel();
+			wp_editor(
+				$body,
+				'letterrip_newsletter_body',
+				LetterRip_Screens::editor_settings( 'body', 16, false, true )
+			);
+		}
 		echo '<p class="description">' . esc_html__( 'Set image size, alignment, and alt text in Add Media.', 'letterrip' ) . '</p>';
 		echo '<p class="description">' . esc_html__( 'Available merge tags are {first_name}, {last_name}, {unsubscribe_url}, {confirm_url}, {preferences_url}, and {years_subscribed}.', 'letterrip' ) . '</p>';
 		echo '<p><input type="hidden" name="web_edition_field" value="1"><label><input type="checkbox" name="web_edition" value="1"' . checked( $row && LetterRip_Editions::wanted( (int) $id ), true, false ) . '> ' . esc_html__( 'Publish on the web when sent', 'letterrip' ) . '</label><br><span class="description">' . esc_html__( 'The page holds the message text only. Names and personal links are removed.', 'letterrip' ) . '</span></p>';
@@ -89,18 +98,12 @@ class LetterRip_Screen_Newsletters {
 		wp_editor(
 			$row ? ( $row['footer_html'] ?? '' ) : LetterRip_Settings::footer_html(),
 			'letterrip_newsletter_footer',
-			array(
-				'textarea_name' => 'footer_html',
-				'media_buttons' => false,
-				'textarea_rows' => 4,
-				'teeny'         => true,
-				'tinymce'       => array( 'toolbar1' => 'bold,italic,link,unlink,undo,redo' ),
-			)
+			LetterRip_Screens::editor_settings( 'footer_html', 4, true )
 		);
-		submit_button( __( 'Save newsletter', 'letterrip' ) );
-		echo '</form>';
+		echo '<p class="submit">';
+		submit_button( __( 'Save newsletter', 'letterrip' ), 'primary', 'submit', false );
 		if ( $row ) {
-			echo '<p><a class="button" href="' . esc_url(
+			echo ' <a class="button" href="' . esc_url(
 				LetterRip_Admin::url(
 					array(
 						'tab' => 'newsletters',
@@ -108,7 +111,11 @@ class LetterRip_Screen_Newsletters {
 						'id'  => $id,
 					)
 				)
-			) . '">' . esc_html__( 'Preview', 'letterrip' ) . '</a></p>';
+			) . '">' . esc_html__( 'Preview', 'letterrip' ) . '</a>';
+		}
+		echo '</p></form>';
+		if ( $row ) {
+			echo LetterRip_Revisions::list_html( $id ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in list_html().
 		}
 	}
 
@@ -234,6 +241,15 @@ class LetterRip_Screen_Newsletters {
 	}
 
 	/** Viewing this screen is the preview: it stamps previewed_at before showing the send controls. */
+	/** Send a sent newsletter to someone who missed it or has not signed up. */
+	protected static function send_one_form( $id ) {
+		echo '<h3 id="letterrip-send-one">' . esc_html__( 'Send to one person', 'letterrip' ) . '</h3>';
+		LetterRip_Screens::form_open( 'send_one' );
+		echo '<input type="hidden" name="id" value="' . (int) $id . '"><p><label for="rn-send-one-to">' . esc_html__( 'Email address', 'letterrip' ) . '</label><br><input id="rn-send-one-to" class="regular-text" type="email" name="to" required autocomplete="off"> ';
+		submit_button( __( 'Send newsletter', 'letterrip' ), 'secondary', 'submit', false );
+		echo '</p><p class="description">' . esc_html__( 'For a new subscriber who missed it, or someone who has not signed up yet. A new address is added as pending (it gets no other newsletters).', 'letterrip' ) . '</p></form>';
+	}
+
 	/** Publish on the web and Remove from the web, for an issue that was sent. */
 	protected static function web_panel( array $row ) {
 		$id  = (int) $row['id'];
@@ -253,13 +269,26 @@ class LetterRip_Screen_Newsletters {
 		echo '<button class="button" type="submit" data-letterrip-confirm="' . esc_attr__( 'Publish this newsletter on the web? Anyone can read the page.', 'letterrip' ) . '">' . esc_html__( 'Publish on the web', 'letterrip' ) . '</button></form>';
 	}
 
-	public static function preview( $id ) {
+	/** A sent issue: edit its web page only. */
+	private static function correct_edition( array $row ) {
+		$post = get_post( LetterRip_Editions::post_id( $row['id'] ) );
+		echo '<h2>' . esc_html__( 'Correct the web page', 'letterrip' ) . '</h2>';
+		echo '<p class="description">' . esc_html__( 'This changes the public page only. The emails already sent stay the same, and nothing is mailed.', 'letterrip' ) . '</p>';
+		LetterRip_Screens::form_open( 'correct_edition' );
+		echo '<input type="hidden" name="id" value="' . (int) $row['id'] . '">';
+		echo '<p><label for="letterrip-edition-title"><strong>' . esc_html__( 'Title', 'letterrip' ) . '</strong></label><br><input id="letterrip-edition-title" class="large-text" type="text" name="title" required value="' . esc_attr( $post->post_title ) . '"></p>';
+		wp_editor( $post->post_content, 'letterrip_edition_body', LetterRip_Screens::editor_settings( 'body', 16, false, true ) );
+		submit_button( __( 'Save web page', 'letterrip' ) );
+		echo '</form>';
+	}
+
+	public static function preview( $id, $view = false ) {
 		$row = $id ? LetterRip_Store::get( $id ) : null;
 		if ( ! $row || ! empty( $row['trashed'] ) ) {
 			echo '<p>' . esc_html__( 'That newsletter was not found.', 'letterrip' ) . '</p>';
 			return;
 		}
-		if ( 'draft' === $row['status'] ) {
+		if ( ! $view && 'draft' === $row['status'] ) {
 			LetterRip_Store::mark_previewed( $id );
 		}
 		$sample = array(
@@ -269,33 +298,47 @@ class LetterRip_Screen_Newsletters {
 			'token'      => str_repeat( '0', 32 ),
 			'created_at' => current_time( 'mysql', true ),
 		);
-		$as     = self::preview_subscriber();
+		$as     = $view ? null : self::preview_subscriber();
 		$msg    = LetterRip_Sender::build( $row, $as ? $as : $sample, false );
 		$tag    = (string) $row['target_tag'];
 		$skip   = isset( $row['exclude_tag'] ) ? (string) $row['exclude_tag'] : '';
 		$count  = 'sent' === $row['status'] || 'sending' === $row['status'] ? (int) $row['recipient_count'] : LetterRip_Batch::recipient_count( $tag, $skip );
 		echo '<h2>' . esc_html( $row['subject'] ) . '</h2>';
-		self::preview_as_form( $id, $as );
-		echo '<h3>' . esc_html__( 'HTML', 'letterrip' ) . '</h3><iframe id="letterrip-newsletter-frame" title="' . esc_attr__( 'HTML preview', 'letterrip' ) . '" sandbox="" style="width:100%;max-width:680px;height:480px;border:1px solid #c3c4c7;background:#fff;" srcdoc="' . esc_attr( $msg['html'] ) . '"></iframe>';
-		echo '<h3>' . esc_html__( 'Plain text', 'letterrip' ) . '</h3><pre id="letterrip-newsletter-text" style="max-width:680px;white-space:pre-wrap;background:#fff;border:1px solid #c3c4c7;padding:12px;">' . esc_html( $msg['text'] ) . '</pre>';
-		LetterRip_Screens::form_open( 'test_send_to' );
-		echo '<input type="hidden" name="id" value="' . (int) $id . '"><p><label for="rn-test-to"><strong>' . esc_html__( 'Send a test copy', 'letterrip' ) . '</strong></label><br><input id="rn-test-to" class="regular-text" type="email" name="to" required autocomplete="off" value="' . esc_attr( wp_get_current_user()->user_email ) . '"> ';
-		submit_button( __( 'Send test', 'letterrip' ), 'secondary', 'submit', false );
-		echo '</p></form>';
-		if ( in_array( $row['status'], array( 'draft', 'scheduled' ), true ) ) {
-			echo LetterRip_Presend::panel_html( $row ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in panel_html().
+		if ( ! $view ) {
+			self::preview_as_form( $id, $as );
+		}
+		echo ( $view ? '' : '<h3>' . esc_html__( 'HTML', 'letterrip' ) . '</h3>' ) . '<iframe id="letterrip-newsletter-frame" title="' . esc_attr__( 'HTML preview', 'letterrip' ) . '" sandbox="" style="width:100%;max-width:680px;height:480px;border:1px solid #c3c4c7;background:#fff;" srcdoc="' . esc_attr( $msg['html'] ) . '"></iframe>';
+		if ( ! $view ) {
+			echo '<h3>' . esc_html__( 'Plain text', 'letterrip' ) . '</h3><pre id="letterrip-newsletter-text" style="max-width:680px;white-space:pre-wrap;background:#fff;border:1px solid #c3c4c7;padding:12px;">' . esc_html( $msg['text'] ) . '</pre>';
+			LetterRip_Screens::form_open( 'test_send_to' );
+			echo '<input type="hidden" name="id" value="' . (int) $id . '"><p><label for="rn-test-to"><strong>' . esc_html__( 'Send a test copy', 'letterrip' ) . '</strong></label><br><input id="rn-test-to" class="regular-text" type="email" name="to" required autocomplete="off" value="' . esc_attr( wp_get_current_user()->user_email ) . '"> ';
+			submit_button( __( 'Send test', 'letterrip' ), 'secondary', 'submit', false );
+			echo '</p></form>';
+			if ( in_array( $row['status'], array( 'draft', 'scheduled' ), true ) ) {
+				echo LetterRip_Presend::panel_html( $row ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in panel_html().
+			}
+		}
+		// A reopened newsletter keeps the report of its earlier send.
+		if ( ! in_array( $row['status'], array( 'sent', 'partial', 'failed' ), true ) && LetterRip_Events::report( $id )['sent'] ) {
+			echo LetterRip_Events::report_html( $row ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in report_html().
+		}
+		if ( $view && ! in_array( $row['status'], array( 'sent', 'partial', 'failed' ), true ) ) {
+			return;
 		}
 		if ( 'scheduled' === $row['status'] ) {
 			echo LetterRip_Schedule::panel_html( $row ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in panel_html().
 			return;
 		}
 		if ( in_array( $row['status'], array( 'sent', 'partial', 'failed' ), true ) ) {
-			echo '<p>' . esc_html( sprintf( /* translators: %d: subscribers mailed */ __( 'Sent to %d subscribers.', 'letterrip' ), (int) $row['sent_count'] ) ) . '</p>';
+			echo '<p>' . esc_html( sprintf( /* translators: %d: subscribers mailed */ _n( 'Sent to %d subscriber.', 'Sent to %d subscribers.', (int) $row['sent_count'], 'letterrip' ), (int) $row['sent_count'] ) ) . '</p>';
 			if ( 'sent' !== $row['status'] ) {
 				/* translators: %d: recipients whose messages failed or whose delivery could not be confirmed. */
 				echo '<p>' . esc_html( sprintf( __( 'Failed or unconfirmed deliveries: %d.', 'letterrip' ), (int) $row['failed_count'] ) ) . '</p>';
 			}
 			echo '<p><a class="button" data-letterrip-confirm="' . esc_attr__( 'Reopen this newsletter as a draft? When you send it again, every subscriber gets it again.', 'letterrip' ) . '" href="' . esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=letterrip_newsletter_reopen&id=' . (int) $id ), LetterRip_Actions::nonce_name( 'reopen' ) ) ) . '">' . esc_html__( 'Edit and resend', 'letterrip' ) . '</a></p>';
+			if ( in_array( $row['status'], array( 'sent', 'partial' ), true ) ) {
+				self::send_one_form( (int) $id );
+			}
 			echo LetterRip_Events::report_html( $row ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in report_html().
 			if ( in_array( $row['status'], array( 'sent', 'partial' ), true ) ) {
 				self::web_panel( $row );

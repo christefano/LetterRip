@@ -68,7 +68,7 @@ class LetterRip_Migration {
 				throw new \RuntimeException( 'Unable to verify the old send queue.' );
 			}
 			if ( $pending ) {
-				throw new \RuntimeException( "There are {$pending} scheduled or in-progress issues. Finish the active send and cancel any schedules in Ryō Chess before migrating." );
+				throw new \RuntimeException( "There are {$pending} scheduled or in-progress newsletters. Finish the active send and cancel any schedules in Ryō Chess before migrating." );
 			}
 			if ( ! $apply ) {
 				\WP_CLI::success( 'Preflight passed. No data copied.' );

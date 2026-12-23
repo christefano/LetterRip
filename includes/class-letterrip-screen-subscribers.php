@@ -21,16 +21,19 @@ class LetterRip_Screen_Subscribers {
 		}
 		$sub = isset( $_GET['sub'] ) ? sanitize_key( wp_unslash( $_GET['sub'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- a screen choice, no change is made.
 		self::subtabs( $sub );
+		if ( 'merge' === $sub ) {
+			// phpcs:disable WordPress.Security.NonceVerification.Recommended -- a read-only comparison.
+			$with = isset( $_GET['with'] ) && is_string( $_GET['with'] ) ? sanitize_email( wp_unslash( $_GET['with'] ) ) : absint( $_GET['b'] ?? 0 );
+			LetterRip_Merge::screen( absint( $_GET['a'] ?? 0 ), $with );
+			// phpcs:enable WordPress.Security.NonceVerification.Recommended
+			return;
+		}
 		if ( 'add' === $sub ) {
 			self::subscriber_add();
 			return;
 		}
 		if ( 'bounced' === $sub ) {
 			self::bounced();
-			return;
-		}
-		if ( 'sources' === $sub ) {
-			echo self::sources_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in sources_html().
 			return;
 		}
 		if ( 'csv' === $sub ) {
@@ -53,7 +56,6 @@ class LetterRip_Screen_Subscribers {
 			}
 			echo '</p>';
 		}
-		self::reason_counts();
 		self::tag_chips();
 		$table = new LetterRip_Subscribers_Table();
 		$table->prepare_items();
@@ -70,9 +72,14 @@ class LetterRip_Screen_Subscribers {
 
 	/** The name of a consent source. A signup form shows the title of the page it sits on. */
 	public static function source_label( $key ) {
-		if ( preg_match( '/\Asignup_(block|shortcode):([0-9]+)\z/', (string) $key, $m ) ) {
+		if ( preg_match( '/\Asignup_(block|shortcode|widget):([0-9]+)\z/', (string) $key, $m ) ) {
 			$title = get_the_title( (int) $m[2] );
-			$kind  = 'block' === $m[1] ? __( 'Signup block', 'letterrip' ) : __( 'Signup shortcode', 'letterrip' );
+			$kinds = array(
+				'block'     => __( 'Signup block', 'letterrip' ),
+				'shortcode' => __( 'Signup shortcode', 'letterrip' ),
+				'widget'    => __( 'Signup widget', 'letterrip' ),
+			);
+			$kind  = $kinds[ $m[1] ];
 			/* translators: 1: kind of form, 2: page title or a note that the page is gone, 3: page id */
 			return sprintf( __( '%1$s on %2$s (page %3$d)', 'letterrip' ), $kind, '' !== $title ? $title : __( 'a page that no longer exists', 'letterrip' ), (int) $m[2] );
 		}
@@ -80,13 +87,34 @@ class LetterRip_Screen_Subscribers {
 			'signup_block'        => __( 'Signup block', 'letterrip' ),
 			'signup_shortcode'    => __( 'Signup shortcode', 'letterrip' ),
 			'signup_registration' => __( 'Registration form', 'letterrip' ),
+			'signup_widget'       => __( 'Signup widget', 'letterrip' ),
+			'signup_contact_form' => __( 'Contact form', 'letterrip' ),
+			'signup_checkout'     => __( 'Checkout', 'letterrip' ),
+			'rest_api'            => __( 'REST API', 'letterrip' ),
 			'confirm_email'       => __( 'Confirmation email', 'letterrip' ),
 			'admin-consent'       => __( 'Marked subscribed by an administrator', 'letterrip' ),
 		);
 		return isset( $names[ $key ] ) ? $names[ $key ] : ( '' === (string) $key ? __( 'Not recorded', 'letterrip' ) : (string) $key );
 	}
 
-	/** The Signup sources sub-tab: subscribed addresses by source. */
+	/** First-time and returning readers, counted apart. */
+	public static function returning_html() {
+		$returning = LetterRip_Events::returning_count();
+		$counts    = LetterRip_Subscribers::count_by_source();
+		$out       = '<h2>' . esc_html__( 'First-time and returning readers', 'letterrip' ) . '</h2>';
+		$out      .= '<p>' . esc_html( sprintf( /* translators: 1: number of first-time readers, 2: number of returning readers. */ __( 'First-time: %1$d. Returning: %2$d.', 'letterrip' ), max( 0, array_sum( $counts ) - $returning ), $returning ) ) . '</p>';
+		if ( ! $returning ) {
+			return $out;
+		}
+		$out .= '<table class="widefat striped" style="max-width:720px;"><thead><tr><th scope="col">' . esc_html__( 'Brought back by', 'letterrip' ) . '</th><th scope="col">' . esc_html__( 'Newsletter', 'letterrip' ) . '</th><th scope="col">' . esc_html__( 'Readers', 'letterrip' ) . '</th></tr></thead><tbody>';
+		foreach ( LetterRip_Events::returns() as $row ) {
+			$issue = $row['newsletter_id'] ? LetterRip_Store::get( (int) $row['newsletter_id'] ) : null;
+			$out  .= '<tr><td>' . esc_html( self::source_label( $row['source'] ) ) . '</td><td>' . esc_html( $issue ? $issue['subject'] : __( 'Not known', 'letterrip' ) ) . '</td><td>' . (int) $row['readers'] . '</td></tr>';
+		}
+		return $out . '</tbody></table>';
+	}
+
+	/** Subscribed addresses by source, shown on the Reports tab. */
 	public static function sources_html() {
 		$counts = LetterRip_Subscribers::count_by_source();
 		$out    = '<h2>' . esc_html__( 'Signup sources', 'letterrip' ) . '</h2>';
@@ -101,7 +129,7 @@ class LetterRip_Screen_Subscribers {
 		return $out . '</tbody></table>';
 	}
 
-	/** One line: how many unsubscribed addresses gave each reason. Hidden when none did. */
+	/** One line on the Reports tab: how many unsubscribed addresses gave each reason. Hidden when none did. */
 	public static function reason_counts() {
 		$counts = LetterRip_Unsub_Reasons::counts();
 		if ( ! $counts ) {
@@ -149,7 +177,6 @@ class LetterRip_Screen_Subscribers {
 		$items = array(
 			''        => __( 'All subscribers', 'letterrip' ),
 			'bounced' => __( 'Add bounced addresses', 'letterrip' ),
-			'sources' => __( 'Signup sources', 'letterrip' ),
 			'csv'     => __( 'Export CSV', 'letterrip' ),
 		);
 		echo '<div class="wp-filter"><ul class="filter-links">';
@@ -218,6 +245,7 @@ class LetterRip_Screen_Subscribers {
 			echo '</table>';
 			submit_button( __( 'Save subscriber', 'letterrip' ) );
 			echo '</form>';
+			LetterRip_Merge::record_box( $row );
 			$limit    = isset( $_GET['act'] ) ? max( LetterRip_Events::PAGE_SIZE, (int) $_GET['act'] ) : LetterRip_Events::PAGE_SIZE; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- a display size only.
 			$activity = LetterRip_Events::activity_html(
 				$row,

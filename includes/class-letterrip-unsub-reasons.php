@@ -134,7 +134,7 @@ class LetterRip_Unsub_Reasons {
 		return $subscriber && LetterRip_Rules::STATUS_UNSUBSCRIBED === $subscriber['status'] ? self::resubscribe_form( $token, __( 'A confirmation email starts the subscription after the link is confirmed.', 'letterrip' ) ) : '';
 	}
 
-	/** Reason counts for the Subscribers screen: key => number of unsubscribed rows. */
+	/** Reason counts for the Reports tab: key => number of unsubscribed rows. */
 	public static function counts() {
 		return LetterRip_Subscribers::unsub_reason_counts();
 	}

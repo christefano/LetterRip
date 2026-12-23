@@ -47,18 +47,6 @@ class LetterRip_Rules {
 		return self::STATUS_SUBSCRIBED === $status;
 	}
 
-	/** @param array[] $subscribers Rows with a 'status' key. */
-	public static function filter_recipients( array $subscribers ) {
-		return array_values(
-			array_filter(
-				$subscribers,
-				function ( $c ) {
-					return self::can_receive( isset( $c['status'] ) ? $c['status'] : '' );
-				}
-			)
-		);
-	}
-
 	public static function subscriber_status_label( $status ) {
 		$labels = array(
 			self::STATUS_PENDING      => __( 'Pending', 'letterrip' ),
@@ -79,30 +67,6 @@ class LetterRip_Rules {
 		return bin2hex( random_bytes( 16 ) );
 	}
 
-	/** "LAST,FIRST" or "First Last" into array( first, last ). */
-	public static function split_name( $name ) {
-		$name = trim( (string) $name );
-		if ( false !== strpos( $name, ',' ) ) {
-			list( $last, $first ) = array_map( 'trim', explode( ',', $name, 2 ) );
-		} elseif ( false !== strpos( $name, ' ' ) ) {
-			$pos   = strrpos( $name, ' ' );
-			$first = trim( substr( $name, 0, $pos ) );
-			$last  = trim( substr( $name, $pos + 1 ) );
-		} else {
-			$first = '';
-			$last  = $name;
-		}
-		return array( self::tidy_case( $first ), self::tidy_case( $last ) );
-	}
-
-	/** USCF names are upper case; turn ADA LOVELACE into Ada Lovelace and leave mixed case alone. */
-	protected static function tidy_case( $s ) {
-		if ( '' !== $s && $s === strtoupper( $s ) ) {
-			return ucwords( strtolower( $s ), " -'" );
-		}
-		return $s;
-	}
-
 	/** A consent source: lowercase letters, digits, underscore, hyphen, and colon, at most 40 characters. */
 	public static function clean_source( $raw ) {
 		return substr( preg_replace( '/[^a-z0-9_:\-]/', '', strtolower( (string) $raw ) ), 0, 40 );
@@ -117,13 +81,16 @@ class LetterRip_Rules {
 				$seen[] = $tag;
 			}
 		}
-		return substr( implode( ', ', $seen ), 0, 255 );
+		while ( count( $seen ) > 1 && mb_strlen( implode( ', ', $seen ) ) > 255 ) {
+			array_pop( $seen ); // Whole tags only.
+		}
+		return mb_substr( implode( ', ', $seen ), 0, 255 );
 	}
 
 	/** One tag for a send audience: trimmed, spaces collapsed, no comma, at most 80 characters. */
 	public static function clean_tag( $raw ) {
 		$list = explode( ',', self::normalize_tags( $raw ) );
-		return substr( trim( (string) $list[0] ), 0, 80 );
+		return mb_substr( trim( (string) $list[0] ), 0, 80 );
 	}
 
 	/** Tags as a list. */
@@ -201,11 +168,6 @@ class LetterRip_Rules {
 	/** How many messages this pass may send: the batch cap, held down by what is left of the hour. */
 	public static function pass_allowance( $sent_this_hour, $hour_cap = self::NEWSLETTER_HOUR_CAP, $batch = self::NEWSLETTER_BATCH_SIZE ) {
 		return max( 0, min( (int) $batch, (int) $hour_cap - (int) $sent_this_hour ) );
-	}
-
-	/** True once enough sends in a row have failed that the relay is treated as stalled. */
-	public static function relay_stalled( $fails_in_a_row ) {
-		return (int) $fails_in_a_row >= self::NEWSLETTER_STALL_FAILS;
 	}
 
 	/** Header map for a CSV import: header text to field name, or '' for an unknown column. */

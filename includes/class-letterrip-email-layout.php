@@ -92,8 +92,8 @@ class LetterRip_Email_Layout {
 		$site   = esc_html( $site );
 		$title  = esc_html( wp_strip_all_tags( $subject ) );
 		$header = self::header( $layout, $site, $title, $heading );
-		$body   = self::style_content( $body, $link, $heading );
-		$footer = self::style_content( $footer, $link, $heading );
+		$body   = self::style_content( $body, $link, $heading, $paper );
+		$footer = self::style_content( $footer, $link, $heading, $paper );
 
 		ob_start();
 		require LETTERRIP_PATH . 'templates/email-layout.php';
@@ -202,7 +202,7 @@ class LetterRip_Email_Layout {
 		return '' === $layout ? '#475569' : self::designs()[ $layout ][3];
 	}
 
-	private static function style_content( $html, $link, $heading ) {
+	private static function style_content( $html, $link, $heading, $paper ) {
 		$styles = self::content_styles( $link, $heading );
 		$tags   = new \WP_HTML_Tag_Processor( $html );
 		while ( $tags->next_tag() ) {
@@ -214,6 +214,11 @@ class LetterRip_Email_Layout {
 				$alignment = self::alignment( $tags );
 				$max_width = in_array( $alignment, array( 'left', 'right' ), true ) ? '220px' : '100%';
 				$tags->set_attribute( 'style', rtrim( $style, '; ' ) . ';' . self::placement( $alignment ) . 'max-width:' . $max_width . ';font-size:13px;line-height:1.45;' );
+			} elseif ( $tags->has_class( 'letterrip-button' ) ) {
+				$tags->set_attribute( 'bgcolor', $link );
+				$tags->set_attribute( 'style', $style . ';background-color:' . $link . ';' );
+			} elseif ( $tags->has_class( 'letterrip-button-link' ) ) {
+				$tags->set_attribute( 'style', $style . ';color:' . $paper . ';' );
 			} elseif ( isset( $styles[ $tag ] ) ) {
 				$tags->set_attribute( 'style', $styles[ $tag ] . $style );
 			}

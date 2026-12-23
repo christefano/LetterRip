@@ -61,7 +61,7 @@ class LetterRip_Custom_Fields {
 	}
 
 	/** Run multi-row changes on transactional tables, with one writer per site. */
-	private static function change( callable $callback, $failure, array $tables = array() ) {
+	public static function change( callable $callback, $failure, array $tables = array() ) {
 		global $wpdb;
 		if ( ! LetterRip_Lock::acquire( self::LOCK, 2 ) ) {
 			return $failure;
@@ -206,6 +206,16 @@ class LetterRip_Custom_Fields {
 		$explicit = array_intersect_key( self::read( self::VALUE_PREFIX . (int) $row['id'] ), $defs );
 		$inherited = self::legacy_values( $row, array_diff_key( $defs, $explicit ) );
 		return $explicit + $inherited;
+	}
+
+	/** The values saved for one subscriber, without inherited ones. */
+	public static function stored( $id ) {
+		return self::read( self::VALUE_PREFIX . (int) $id );
+	}
+
+	/** Replace every value saved for one subscriber. */
+	public static function store( $id, array $values ) {
+		return self::write( self::VALUE_PREFIX . (int) $id, $values );
 	}
 
 	private static function save_values( $id, array $values ) {

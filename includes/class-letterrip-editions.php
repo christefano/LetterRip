@@ -14,6 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 class LetterRip_Editions {
 
 	const TYPE = 'letterrip_edition';
+	const CORRECTED = '_letterrip_corrected';
 	const META = '_letterrip_issue_id';
 	const FLAG = 'letterrip_editions_flushed';
 
@@ -25,7 +26,26 @@ class LetterRip_Editions {
 
 	public static function init() {
 		add_action( 'init', array( __CLASS__, 'register' ) );
+		add_filter( 'request', array( __CLASS__, 'own_page' ) );
 		add_filter( 'post_type_link', array( __CLASS__, 'search_link' ), PHP_INT_MAX, 2 ); // Last, so a permalink plugin cannot drop the text fragment.
+	}
+
+	/**
+	 * A site's own published page at /newsletter/ or below it wins over the archive
+	 * and over a missing edition. An existing edition, a feed, and page two of the
+	 * archive stay as they are.
+	 */
+	public static function own_page( $vars ) {
+		if ( self::TYPE !== ( $vars['post_type'] ?? '' ) || ! empty( $vars['feed'] ) || ! empty( $vars['paged'] ) ) {
+			return $vars;
+		}
+		$slug = (string) ( $vars[ self::TYPE ] ?? '' );
+		if ( '' !== $slug && get_posts( array( 'post_type' => self::TYPE, 'name' => $slug, 'post_status' => 'publish', 'fields' => 'ids' ) ) ) {
+			return $vars;
+		}
+		$path = '' === $slug ? 'newsletter' : 'newsletter/' . $slug;
+		$page = get_page_by_path( $path );
+		return $page && 'publish' === $page->post_status ? array( 'pagename' => $path ) : $vars;
 	}
 
 	public static function register() {
@@ -115,6 +135,37 @@ class LetterRip_Editions {
 		return self::write( $issue, 'publish' ) > 0;
 	}
 
+	/** The issue a public edition came from, or 0. */
+	public static function issue_id( $post_id ) {
+		return self::TYPE === get_post_type( $post_id ) ? (int) get_post_meta( $post_id, self::META, true ) : 0;
+	}
+
+	/**
+	 * Correct the web page of a sent issue. Only the public page changes: the issue
+	 * and its send records stay as they were, and nothing is mailed.
+	 */
+	public static function correct( $issue_id, $title, $body ) {
+		$issue = LetterRip_Store::get( $issue_id );
+		$id    = self::post_id( $issue_id );
+		if ( ! $issue || ! $id || ! in_array( $issue['status'], array( 'sent', 'partial' ), true ) || '' === trim( (string) $title ) ) {
+			return false;
+		}
+		$done = wp_update_post(
+			array(
+				'ID'           => $id,
+				'post_title'   => self::public_text( $title ),
+				'post_content' => self::public_content( $body ),
+			),
+			true
+		);
+		if ( is_wp_error( $done ) || ! $done ) {
+			return false;
+		}
+		update_post_meta( $id, self::CORRECTED, 1 );
+		self::$cache = array();
+		return true;
+	}
+
 	/** Take a published edition off the web. It becomes a draft. */
 	public static function unpublish( $issue_id ) {
 		$id = self::post_id( $issue_id );
@@ -147,6 +198,9 @@ class LetterRip_Editions {
 			'post_title'   => self::public_text( $issue['subject'] ),
 			'post_content' => self::public_content( $issue['body'] ),
 		);
+		if ( $id && get_post_meta( $id, self::CORRECTED, true ) ) {
+			unset( $data['post_title'], $data['post_content'] ); // Publishing again keeps a correction.
+		}
 		if ( $id ) {
 			$data['ID'] = $id;
 			$id         = wp_update_post( $data, true );
@@ -239,12 +293,12 @@ class LetterRip_Editions {
 		if ( '' === $url ) {
 			return '';
 		}
-		return '<p style="margin:0;padding:8px 12px;text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.4;"><a href="' . esc_url( $url ) . '" style="color:#475569;text-decoration:underline;">' . esc_html__( 'View this issue on the web', 'letterrip' ) . '</a></p>';
+		return '<p style="margin:0;padding:8px 12px;text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.4;"><a href="' . esc_url( $url ) . '" style="color:#475569;text-decoration:underline;">' . esc_html__( 'View this newsletter on the web', 'letterrip' ) . '</a></p>';
 	}
 
 	/** The same line for the plain text part. */
 	public static function web_link_text( $issue_id ) {
 		$url = self::url( $issue_id );
-		return '' === $url ? '' : __( 'View this issue on the web: ', 'letterrip' ) . $url . "\n\n";
+		return '' === $url ? '' : __( 'View this newsletter on the web: ', 'letterrip' ) . $url . "\n\n";
 	}
 }

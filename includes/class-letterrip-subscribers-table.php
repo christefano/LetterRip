@@ -52,6 +52,7 @@ class LetterRip_Subscribers_Table extends \WP_List_Table {
 			'mark_bounced'      => __( 'Mark as bounced', 'letterrip' ),
 			'add_tag'           => __( 'Add tag', 'letterrip' ),
 			'remove_tag'        => __( 'Remove tag', 'letterrip' ),
+			'merge'             => __( 'Merge', 'letterrip' ),
 			'export_selected'   => __( 'Export selected as CSV', 'letterrip' ),
 			'delete'            => __( 'Delete', 'letterrip' ),
 		);
@@ -100,9 +101,9 @@ class LetterRip_Subscribers_Table extends \WP_List_Table {
 		if ( '' !== $this->current_tag() ) {
 			$base = add_query_arg( 'tag', rawurlencode( $this->current_tag() ), $base );
 		}
-		$views = array( 'all' => sprintf( '<a href="%s"%s>%s <span class="count">(%d)</span></a>', esc_url( $base ), '' === $current ? ' class="current"' : '', esc_html__( 'All', 'letterrip' ), array_sum( $counts ) ) );
+		$views = array( 'all' => sprintf( '<a href="%s"%s>%s <span class="count">(%d)</span></a>', esc_url( $base ), '' === $current ? ' class="current" aria-current="page"' : '', esc_html__( 'All', 'letterrip' ), array_sum( $counts ) ) );
 		foreach ( $counts as $status => $n ) {
-			$views[ $status ] = sprintf( '<a href="%s"%s>%s <span class="count">(%d)</span></a>', esc_url( add_query_arg( 'status', $status, $base ) ), $current === $status ? ' class="current"' : '', esc_html( LetterRip_Rules::subscriber_status_label( $status ) ), $n );
+			$views[ $status ] = sprintf( '<a href="%s"%s>%s <span class="count">(%d)</span></a>', esc_url( add_query_arg( 'status', $status, $base ) ), $current === $status ? ' class="current" aria-current="page"' : '', esc_html( LetterRip_Rules::subscriber_status_label( $status ) ), $n );
 		}
 		return $views;
 	}

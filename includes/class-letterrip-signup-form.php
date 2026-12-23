@@ -14,6 +14,7 @@ class LetterRip_Signup_Form {
 
 	const SHORTCODE = 'letterrip_signup';
 	const DEFAULT_INLINE = array( 'first_name', 'last_name' );
+	const FIELD_SHORTCODE = 'letterrip_signup_field';
 
 	public static function init() {
 		add_action( 'init', array( __CLASS__, 'register' ) );
@@ -22,6 +23,7 @@ class LetterRip_Signup_Form {
 
 	public static function register() {
 		add_shortcode( 'letterrip_signup', array( __CLASS__, 'shortcode' ) );
+		add_shortcode( self::FIELD_SHORTCODE, array( __CLASS__, 'field_shortcode' ) );
 		register_block_type( LETTERRIP_PATH . 'block', array( 'render_callback' => array( __CLASS__, 'block' ) ) );
 	}
 
@@ -38,7 +40,13 @@ class LetterRip_Signup_Form {
 		}
 	}
 
-	public static function shortcode( $atts ) {
+	/** [letterrip_signup_field name="first_name"] marks where one input goes inside [letterrip_signup]. */
+	public static function field_shortcode( $atts ) {
+		$name = sanitize_key( $atts['name'] ?? '' );
+		return $name ? '<!--letterrip:' . $name . '-->' : '';
+	}
+
+	public static function shortcode( $atts, $content = '' ) {
 		// Shortcodes need the same styles that WordPress loads for the signup block.
 		$type = \WP_Block_Type_Registry::get_instance()->get_registered( 'letterrip/signup' );
 		if ( $type ) {
@@ -53,11 +61,54 @@ class LetterRip_Signup_Form {
 				'phone'      => '',
 				'button'     => '',
 				'tags'       => '',
+				'layout'     => '',
+				'fields'     => '',
+				'topic_choices' => '',
+				'consent'    => '',
+				'redirect'   => '',
 			),
 			(array) $atts,
 			self::SHORTCODE
 		);
-		return self::render( LetterRip_Signup_Rules::normalize_atts( $atts ), 'shortcode' );
+		$template = trim( (string) $content ) ? do_shortcode( shortcode_unautop( (string) $content ) ) : '';
+		$order    = preg_match_all( '/<!--letterrip:([a-z0-9_]+)-->/', $template, $m ) ? $m[1] : self::keys( $atts['fields'] );
+		$out      = LetterRip_Signup_Rules::normalize_atts( $atts );
+		if ( $order ) {
+			$out['order']         = $order;
+			$out['fields']        = array_values( array_intersect( $order, array_keys( LetterRip_Signup_Rules::optional_fields() ) ) );
+			$out['custom_fields'] = array_values( array_diff( $order, array_keys( self::standard_labels() ), array( 'button', 'topics', 'consent' ) ) );
+		}
+		if ( ! empty( $m[0] ) ) {
+			$out['template'] = $template;
+		}
+		if ( 'inline' === $atts['layout'] ) {
+			$out['labels_inside'] = true;
+			$out['one_row']       = true;
+		}
+		$out['choices']  = LetterRip_Rules::normalize_tags( $atts['topic_choices'] );
+		$out['consent']  = array_values( array_filter( array_map( 'trim', explode( '|', wp_strip_all_tags( $atts['consent'] ) ) ) ) );
+		$out['redirect'] = wp_validate_redirect( esc_url_raw( $atts['redirect'] ), '' );
+		return self::render( $out, 'shortcode' );
+	}
+
+	/** A comma list of field keys. */
+	private static function keys( $list ) {
+		return array_values( array_unique( array_filter( array_map( 'sanitize_key', explode( ',', (string) $list ) ) ) ) );
+	}
+
+	/** The signed topic choices, consent wording, and destination a form carries. A changed value is ignored. */
+	public static function form_options( array $request ) {
+		$none = array(
+			'choices'  => '',
+			'consent'  => array(),
+			'redirect' => '',
+		);
+		if ( ! isset( $request['rn_form'], $request['rn_form_signature'] ) || ! is_string( $request['rn_form'] ) || ! is_string( $request['rn_form_signature'] )
+			|| ! hash_equals( self::field_signature( 'form:' . $request['rn_form'] ), $request['rn_form_signature'] ) ) {
+			return $none;
+		}
+		$data = json_decode( $request['rn_form'], true );
+		return is_array( $data ) ? array_merge( $none, $data ) : $none;
 	}
 
 	public static function block( $attributes ) {
@@ -160,6 +211,16 @@ class LetterRip_Signup_Form {
 			$out .= '<input type="hidden" name="rn_ctx" value="' . esc_attr( $ctx ) . '">';
 			$out .= '<input type="hidden" name="rn_ctx_signature" value="' . esc_attr( self::field_signature( 'ctx:' . $ctx ) ) . '">';
 		}
+		$options = array(
+			'choices'  => $atts['choices'] ?? '',
+			'consent'  => $atts['consent'] ?? array(),
+			'redirect' => $atts['redirect'] ?? '',
+		);
+		if ( array_filter( $options ) ) {
+			$json = wp_json_encode( $options );
+			$out .= '<input type="hidden" name="rn_form" value="' . esc_attr( $json ) . '">';
+			$out .= '<input type="hidden" name="rn_form_signature" value="' . esc_attr( self::field_signature( 'form:' . $json ) ) . '">';
+		}
 		$selected = array_fill_keys( $atts['custom_fields'] ?? array(), true );
 		$custom = array_intersect_key( LetterRip_Custom_Fields::definitions(), $selected + $required );
 		if ( $custom ) {
@@ -182,15 +243,66 @@ class LetterRip_Signup_Form {
 		foreach ( $custom as $key => $label ) {
 			$inputs[ $key ] = self::input( 'rn-custom-' . $key . '-' . $n, 'custom_fields[' . $key . ']', $label, 'text', 'off', $inside, isset( $required[ $key ] ) );
 		}
+		if ( $options['choices'] ) {
+			$boxes = '';
+			foreach ( array_map( 'trim', explode( ',', $options['choices'] ) ) as $topic ) {
+				$boxes .= '<label><input type="checkbox" name="rn_topics[]" value="' . esc_attr( $topic ) . '"> ' . esc_html( $topic ) . '</label> ';
+			}
+			$inputs['topics'] = '<fieldset class="letterrip-signup-topics"><legend>' . esc_html__( 'Topics', 'letterrip' ) . '</legend>' . $boxes . '</fieldset>';
+		}
+		if ( $options['consent'] ) {
+			$boxes = '';
+			foreach ( $options['consent'] as $i => $wording ) {
+				$boxes .= '<p><label><input type="checkbox" name="rn_consent[]" value="' . (int) $i . '" required> ' . esc_html( $wording ) . '</label></p>';
+			}
+			$inputs['consent'] = '<div class="letterrip-signup-consent">' . $boxes . '</div>';
+		}
+		if ( ! empty( $atts['order'] ) ) {
+			// Email, required fields, topics, and consent stay even when the list leaves them out.
+			$listed = array_intersect_key( array_merge( array_flip( $atts['order'] ), $inputs ), $inputs, array_flip( $atts['order'] ) );
+			if ( ! isset( $listed['email'] ) ) {
+				$listed = array( 'email' => $inputs['email'] ) + $listed;
+			}
+			$inputs = $listed + $inputs;
+		}
+		if ( ! empty( $atts['one_row'] ) ) {
+			$row                  = array_values( array_diff( array_keys( $inputs ), array( 'topics', 'consent' ) ) );
+			$atts['field_rows']   = array_fill_keys( $row, 1 );
+			// The button stays with the fields, not after the topic and consent boxes.
+			$atts['button_field'] = end( $row );
+		}
 		$button = '<p class="letterrip-signup-button"><button type="submit">' . esc_html( $atts['button'] ) . '</button></p>';
 		// A null target preserves the earlier automatic placement on the last row.
 		$target = $atts['button_field'] ?? ( empty( $atts['button_inline'] ) ? '' : null );
 		$inline = null === $target || isset( $inputs[ $target ] );
-		$out .= self::render_rows( $inputs, $atts['field_rows'] ?? array(), $inline ? $button : '', $target );
+		if ( isset( $atts['template'] ) ) {
+			$inline = true;
+			$out   .= self::fill_template( $atts['template'], $inputs, $button );
+		} else {
+			$out .= self::render_rows( $inputs, $atts['field_rows'] ?? array(), $inline ? $button : '', $target );
+		}
 		$out .= '<div style="position:absolute;left:-9999px;" aria-hidden="true"><label>' . esc_html__( 'Leave this field empty', 'letterrip' ) . '<input type="text" name="' . esc_attr( LetterRip_Signup_Rules::HONEYPOT ) . '" tabindex="-1" autocomplete="off"></label></div>';
 		$out .= $inline ? '' : $button;
 		$out .= '</form></div>';
 		return $out;
+	}
+
+	/** Put each input at its marker. Anything the author left out follows, with the button last. */
+	private static function fill_template( $template, array $inputs, $button ) {
+		$parts = $inputs + array( 'button' => $button );
+		$used  = array();
+		$html  = preg_replace_callback(
+			'/<!--letterrip:([a-z0-9_]+)-->/',
+			static function ( $m ) use ( $parts, &$used ) {
+				if ( isset( $used[ $m[1] ] ) || ! isset( $parts[ $m[1] ] ) ) {
+					return '';
+				}
+				$used[ $m[1] ] = true;
+				return $parts[ $m[1] ];
+			},
+			$template
+		);
+		return '<div class="letterrip-signup-fields">' . $html . implode( '', array_diff_key( $parts, $used ) ) . '</div>';
 	}
 
 	/** Render numbered rows in order while keeping the positions of standalone fields. */

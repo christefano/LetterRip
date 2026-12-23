@@ -20,7 +20,7 @@ class LetterRip_Signup_Rules {
 	/** Seconds a reopen request lets the confirm link subscribe an unsubscribed address. */
 	const REOPEN_WINDOW = 604800;
 	const HONEYPOT      = 'rn_website';
-	const SOURCES       = array( 'block', 'shortcode', 'registration' );
+	const SOURCES       = array( 'block', 'shortcode', 'registration', 'widget', 'contact_form', 'checkout' );
 
 	/** Optional field key => label. Email is always required and is not listed. */
 	public static function optional_fields() {
@@ -50,7 +50,7 @@ class LetterRip_Signup_Rules {
 			'fields'        => $fields,
 			'labels_inside' => ! empty( $atts['labels_inside'] ) && self::truthy( $atts['labels_inside'] ),
 			'button_inline' => ! empty( $atts['button_inline'] ) && self::truthy( $atts['button_inline'] ),
-			'button' => '' !== $button ? substr( $button, 0, 40 ) : __( 'Subscribe', 'letterrip' ),
+			'button' => '' !== $button ? mb_substr( $button, 0, 40 ) : __( 'Subscribe', 'letterrip' ),
 			'tags'   => LetterRip_Rules::normalize_tags( isset( $atts['topics'] ) && is_string( $atts['topics'] ) ? $atts['topics'] : ( isset( $atts['tags'] ) && is_string( $atts['tags'] ) ? $atts['tags'] : '' ) ),
 		);
 	}

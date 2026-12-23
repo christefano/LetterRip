@@ -71,7 +71,7 @@ class LetterRip_Templates {
 	 * empty, or -1 when the limit is reached. The body goes through wp_kses_post.
 	 */
 	public static function custom_save( $id, $name, $subject, $body ) {
-		$name = substr( trim( sanitize_text_field( (string) $name ) ), 0, 60 );
+		$name = mb_substr( trim( sanitize_text_field( (string) $name ) ), 0, 60 );
 		if ( '' === $name ) {
 			return 0;
 		}
@@ -89,7 +89,7 @@ class LetterRip_Templates {
 		$all[ $id ] = array(
 			'id'      => $id,
 			'name'    => $name,
-			'subject' => substr( sanitize_text_field( (string) $subject ), 0, 191 ),
+			'subject' => mb_substr( sanitize_text_field( (string) $subject ), 0, 191 ),
 			'body'    => wp_kses_post( (string) $body ),
 		);
 		update_option( self::OPTION, array_values( $all ), false );

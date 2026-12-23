@@ -58,16 +58,38 @@ class LetterRip_Tracking {
 		return $out;
 	}
 
-	/** Rewrite each trackable link to its redirect URL. Counts links exactly as links() does. */
-	public static function rewrite( $body, $newsletter_id, $subscriber_id ) {
-		$i = 0;
+	/**
+	 * The link list that redirect numbers refer to: the links saved when a sent
+	 * newsletter was reopened, then any new link of the current body. Delivered
+	 * mail keeps its numbers. @return string[]
+	 */
+	public static function links_for( array $row ) {
+		$now   = self::links( $row['body'] ?? '' );
+		$saved = json_decode( (string) ( $row['sent_links'] ?? '' ), true );
+		if ( ! is_array( $saved ) || ! $saved ) {
+			return $now;
+		}
+		foreach ( $now as $url ) {
+			if ( ! in_array( $url, $saved, true ) ) {
+				$saved[] = $url;
+			}
+		}
+		return $saved;
+	}
+
+	/** Rewrite each trackable link to its redirect URL, numbered by its place in links_for(). */
+	public static function rewrite( $body, array $newsletter, $subscriber_id ) {
+		$links         = self::links_for( $newsletter );
+		$newsletter_id = (int) $newsletter['id'];
 		return preg_replace_callback(
 			self::LINK_REGEX,
-			static function ( $m ) use ( &$i, $newsletter_id, $subscriber_id ) {
-				if ( '' === self::eligible( $m[3] ) ) {
+			static function ( $m ) use ( $links, $newsletter_id, $subscriber_id ) {
+				$link = self::eligible( $m[3] );
+				$n    = '' === $link ? false : array_search( $link, $links, true );
+				if ( false === $n ) {
 					return $m[0];
 				}
-				$url = self::click_url( $newsletter_id, $subscriber_id, $i++ );
+				$url = self::click_url( $newsletter_id, $subscriber_id, $n );
 				return $m[1] . $m[2] . esc_url( $url ) . $m[2];
 			},
 			(string) $body
@@ -139,7 +161,7 @@ class LetterRip_Tracking {
 			return false;
 		}
 		$n = (int) $req['n'];
-		$s = (int) $req['s'];
+		$s = LetterRip_Merge::current_id( $req['s'] );
 		if ( ! LetterRip_Store::get( $n ) || ! LetterRip_Subscribers::get( $s ) ) {
 			return false;
 		}
@@ -148,7 +170,8 @@ class LetterRip_Tracking {
 
 	/**
 	 * Handle a click request. Returns the URL to go to: the stored link when the
-	 * signature and the link number are good, else the home page.
+	 * signature and the link number are good, else the home page. A deleted
+	 * subscriber still reaches the link, and nothing is recorded.
 	 */
 	public static function process_click( array $req ) {
 		$home = home_url( '/' );
@@ -156,17 +179,19 @@ class LetterRip_Tracking {
 			return $home;
 		}
 		$n  = (int) $req['n'];
-		$s  = (int) $req['s'];
+		$s  = LetterRip_Merge::current_id( $req['s'] );
 		$nl = LetterRip_Store::get( $n );
-		if ( ! $nl || ! LetterRip_Subscribers::get( $s ) ) {
+		if ( ! $nl ) {
 			return $home;
 		}
-		$links = self::links( (string) $nl['body'] );
+		$links = self::links_for( $nl );
 		$l     = (int) ( $req['l'] ?? 0 );
 		if ( ! isset( $links[ $l ] ) ) {
 			return $home;
 		}
-		LetterRip_Events::record( 'click', $s, $n, $links[ $l ] );
+		if ( LetterRip_Subscribers::get( $s ) ) {
+			LetterRip_Events::record( 'click', $s, $n, $links[ $l ] );
+		}
 		return LetterRip_Settings::utm() ? LetterRip_Rules::add_utm( $links[ $l ], LetterRip_Sender::campaign( $nl ), (string) wp_parse_url( home_url(), PHP_URL_HOST ) ) : $links[ $l ];
 	}
 

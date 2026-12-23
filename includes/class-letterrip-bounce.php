@@ -43,7 +43,7 @@ class LetterRip_Bounce {
 	/** A short, one-line reason for the Note field. */
 	public static function short_reason( $message ) {
 		$m = trim( preg_replace( '/\s+/', ' ', wp_strip_all_tags( (string) $message ) ) );
-		return '' === $m ? __( 'reported as bounced', 'letterrip' ) : substr( $m, 0, 120 );
+		return '' === $m ? __( 'reported as bounced', 'letterrip' ) : mb_substr( $m, 0, 120 );
 	}
 
 	/** The Note text after a bounce: a dated first line, then whatever the note held. */
@@ -75,7 +75,7 @@ class LetterRip_Bounce {
 			array( 'id' => (int) $row['id'], 'token' => $row['token'], 'status' => $row['status'] )
 		);
 		if ( $done ) {
-			LetterRip_Events::record( 'bounce', (int) $row['id'] );
+			LetterRip_Events::record_exit( 'bounce', (int) $row['id'] );
 		}
 		return $done;
 	}
@@ -108,7 +108,9 @@ class LetterRip_Bounce {
 			}
 			$seen[ $email ] = true;
 			$row            = '' === $email ? null : LetterRip_Subscribers::find_by_email( $email );
-			if ( ! $row ) {
+			if ( $row && $row['email'] !== $email ) {
+				++$skipped; // Merged into a contact with another address, and never mailed.
+			} elseif ( ! $row ) {
 				++$notfound;
 			} elseif ( self::mark_row( $row, $reason ) ) {
 				++$marked;

@@ -49,7 +49,7 @@ class LetterRip_Mail_Settings {
 				return sprintf( __( 'Welcome to the %s newsletter', 'letterrip' ), '{site}' );
 			case 'welcome_body':
 				return '<p>' . esc_html__( 'Thank you for subscribing.', 'letterrip' ) . ' ' . esc_html__( 'The newsletter arrives a few times a month with club news and upcoming events.', 'letterrip' ) . ' '
-					. esc_html( sprintf( /* translators: %s: site address */ __( 'Find the club calendar at %s and unsubscribe with the link at the bottom of each issue.', 'letterrip' ), '{site_url}' ) ) . '</p>';
+					. esc_html( sprintf( /* translators: %s: site address */ __( 'Find the club calendar at %s and unsubscribe with the link at the bottom of each newsletter.', 'letterrip' ), '{site_url}' ) ) . '</p>';
 			case 'goodbye_subject':
 				/* translators: %s: site name. */
 				return sprintf( __( 'Unsubscribed from the %s newsletter', 'letterrip' ), '{site}' );
@@ -65,9 +65,11 @@ class LetterRip_Mail_Settings {
 		$fields = array(
 			'confirm_email' => array( __( 'Confirmation email', 'letterrip' ), 'message', array( 'subject' => 'confirm_subject', 'body' => 'confirm_body', 'help' => __( 'Sent when a signup needs confirmation. The text must hold the {confirm_url} tag. A blank text is the default. Other tags: {first_name}, {last_name}, {site}, and {site_url}.', 'letterrip' ) ) ),
 			'welcome'       => array( __( 'Welcome email', 'letterrip' ), 'message', array( 'toggle' => 'welcome', 'label' => __( 'Send a welcome email after a subscription starts', 'letterrip' ), 'subject' => 'welcome_subject', 'body' => 'welcome_body', 'help' => __( 'Off by default. Each subscriber gets one welcome email. Not sent for imported addresses. A blank text is the default.', 'letterrip' ) ) ),
-			'latest_issue'  => array( __( 'Latest issue', 'letterrip' ), 'check', array( 'key' => 'latest_issue', 'label' => __( 'Send the latest sent issue to a new subscriber', 'letterrip' ), 'help' => __( 'Off by default. The newest sent issue that matches the subscriber tags goes out once. An issue the subscriber already received is skipped.', 'letterrip' ) ) ),
+			'latest_issue'  => array( __( 'Latest newsletter', 'letterrip' ), 'check', array( 'key' => 'latest_issue', 'label' => __( 'Send the latest sent newsletter to a new subscriber', 'letterrip' ), 'help' => __( 'Off by default. The newest sent newsletter that matches the subscriber tags goes out once. A newsletter the subscriber already received is skipped.', 'letterrip' ) ) ),
 			'goodbye'       => array( __( 'Goodbye email', 'letterrip' ), 'message', array( 'toggle' => 'goodbye', 'label' => __( 'Send a goodbye email after an unsubscribe', 'letterrip' ), 'subject' => 'goodbye_subject', 'body' => 'goodbye_body', 'help' => __( 'Off by default. Sent only after the Unsubscribe button on the unsubscribe page. A mail app one-click unsubscribe gets no email. A blank text is the default.', 'letterrip' ) ) ),
 			'register_optin' => array( __( 'Registration form', 'letterrip' ), 'check', array( 'key' => 'register_optin', 'label' => __( 'Add an unchecked Subscribe to the newsletter box to the registration form', 'letterrip' ), 'help' => __( 'Off by default. A ticked box starts a signup with the source signup_registration. The confirmation setting applies.', 'letterrip' ) ) ),
+			'checkout_optin' => array( __( 'Checkout', 'letterrip' ), 'check', array( 'key' => 'checkout_optin', 'label' => __( 'Add an unchecked Subscribe to the newsletter box to the WooCommerce checkout', 'letterrip' ), 'help' => __( 'Off by default. The confirmation setting applies.', 'letterrip' ) ) ),
+			'checkout_tags' => array( __( 'Checkout tags', 'letterrip' ), 'lines', array( 'key' => 'checkout_tags', 'help' => __( 'One rule on each line, such as category:juniors = Juniors or product:123 = Members. New subscribers get the tags that match what they bought.', 'letterrip' ) ) ),
 		);
 		foreach ( $fields as $id => $f ) {
 			add_settings_field( $id, $f[0], array( __CLASS__, 'field_' . $f[1] ), self::PAGE, 'letterrip_newsletter_mail', $f[2] );
@@ -81,6 +83,16 @@ class LetterRip_Mail_Settings {
 			esc_attr( $a['key'] ),
 			checked( self::on( $a['key'] ), true, false ),
 			esc_html( $a['label'] ),
+			esc_html( $a['help'] )
+		);
+	}
+
+	public static function field_lines( $a ) {
+		printf(
+			'<textarea class="large-text code" rows="4" name="%1$s[%2$s]">%3$s</textarea><p class="description">%4$s</p>',
+			esc_attr( LetterRip_Settings::OPTION ),
+			esc_attr( $a['key'] ),
+			esc_textarea( self::text( $a['key'] ) ),
 			esc_html( $a['help'] )
 		);
 	}
@@ -106,13 +118,7 @@ class LetterRip_Mail_Settings {
 		wp_editor(
 			self::text( $a['body'] ),
 			'letterrip_mail_' . $a['body'],
-			array(
-				'textarea_name' => $name . '[' . $a['body'] . ']',
-				'media_buttons' => false,
-				'textarea_rows' => 6,
-				'teeny'         => true,
-				'tinymce'       => array( 'toolbar1' => 'bold,italic,link,unlink,undo,redo' ),
-			)
+			LetterRip_Screens::editor_settings( $name . '[' . $a['body'] . ']', 6, true )
 		);
 		echo '<p class="description">' . esc_html( $a['help'] ) . '</p>';
 	}
@@ -124,8 +130,8 @@ class LetterRip_Mail_Settings {
 	}
 
 	/** Send the settings page back with the refusal. Nothing is saved. */
-	public static function refuse() {
-		$url                         = LetterRip_Admin::url( array_merge( array( 'tab' => 'settings' ), LetterRip_Notices::query( 'settings_confirm_url_missing' ) ) );
+	public static function refuse( $code = 'settings_confirm_url_missing' ) {
+		$url                         = LetterRip_Admin::url( array_merge( array( 'tab' => 'settings' ), LetterRip_Notices::query( $code ) ) );
 		$_REQUEST['_wp_http_referer'] = wp_slash( $url );
 		$_POST['_wp_http_referer']    = wp_slash( $url );
 	}
@@ -133,7 +139,7 @@ class LetterRip_Mail_Settings {
 	/** One saved text: a blank stays blank, and the default text is stored as blank. */
 	private static function clean_text( array $in, $key, $html ) {
 		$v = isset( $in[ $key ] ) && is_string( $in[ $key ] ) ? trim( $in[ $key ] ) : '';
-		$v = $html ? LetterRip_Email_Layout::clean_footer( $v ) : substr( sanitize_text_field( $v ), 0, 191 );
+		$v = $html ? LetterRip_Email_Layout::clean_footer( $v ) : mb_substr( sanitize_text_field( $v ), 0, 191 );
 		$d = $html ? LetterRip_Email_Layout::clean_footer( self::default_text( $key ) ) : self::default_text( $key );
 		return preg_replace( '/\s+/', ' ', $v ) === preg_replace( '/\s+/', ' ', $d ) ? '' : $v;
 	}
@@ -151,6 +157,8 @@ class LetterRip_Mail_Settings {
 			'goodbye_subject' => self::clean_text( $in, 'goodbye_subject', false ),
 			'goodbye_body'    => self::clean_text( $in, 'goodbye_body', true ),
 			'register_optin'  => ! empty( $in['register_optin'] ),
+			'checkout_optin'  => ! empty( $in['checkout_optin'] ),
+			'checkout_tags'   => sanitize_textarea_field( isset( $in['checkout_tags'] ) && is_string( $in['checkout_tags'] ) ? $in['checkout_tags'] : '' ),
 		);
 	}
 

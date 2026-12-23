@@ -1,0 +1,12 @@
+/* WordPress ships the jQuery UI date picker without a stylesheet. */
+#ui-datepicker-div.ui-datepicker { display: none; padding: 8px; background: #fff; border: 1px solid #8c8f94; border-radius: 4px; box-shadow: 0 3px 10px rgba(0, 0, 0, .15); z-index: 100000 !important; }
+#ui-datepicker-div .ui-datepicker-header { position: relative; text-align: center; font-weight: 600; padding: 4px 0; }
+#ui-datepicker-div .ui-datepicker-prev, #ui-datepicker-div .ui-datepicker-next { position: absolute; top: 4px; cursor: pointer; color: #2271b1; }
+#ui-datepicker-div .ui-datepicker-prev { left: 4px; }
+#ui-datepicker-div .ui-datepicker-next { right: 4px; }
+#ui-datepicker-div .ui-datepicker-calendar { border-collapse: collapse; }
+#ui-datepicker-div .ui-datepicker-calendar th { padding: 4px; font-weight: 400; color: #646970; }
+#ui-datepicker-div .ui-datepicker-calendar td { padding: 1px; text-align: right; }
+#ui-datepicker-div .ui-datepicker-calendar a { display: block; min-width: 24px; padding: 4px; text-decoration: none; }
+#ui-datepicker-div .ui-datepicker-calendar .ui-state-active { background: #2271b1; color: #fff; }
+#ui-datepicker-div .ui-datepicker-calendar .ui-state-disabled { opacity: .4; }

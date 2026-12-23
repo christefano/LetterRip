@@ -80,6 +80,7 @@ class LetterRip_Settings {
 		LetterRip_Weekly::register();
 		add_settings_section( 'letterrip_newsletter_data', '', '__return_false', 'letterrip-newsletter-settings' );
 		add_settings_field( 'retention_days', __( 'Open and click retention', 'letterrip' ), array( __CLASS__, 'retention_field' ), 'letterrip-newsletter-settings', 'letterrip_newsletter_data', array( 'label_for' => 'letterrip-retention-days' ) );
+		LetterRip_Webhooks::register();
 		add_settings_field( 'delete_data', __( 'Delete newsletter data', 'letterrip' ), array( __CLASS__, 'delete_field' ), 'letterrip-newsletter-settings', 'letterrip_newsletter_data' );
 	}
 
@@ -93,15 +94,9 @@ class LetterRip_Settings {
 		wp_editor(
 			self::footer_html(),
 			'letterrip_newsletter_default_footer',
-			array(
-				'textarea_name' => self::OPTION . '[footer_html]',
-				'media_buttons' => false,
-				'textarea_rows' => 4,
-				'teeny'         => true,
-				'tinymce'       => array( 'toolbar1' => 'bold,italic,link,unlink,undo,redo' ),
-			)
+			LetterRip_Screens::editor_settings( self::OPTION . '[footer_html]', 4, true )
 		);
-		echo '<p class="description">' . esc_html__( 'Copied into each new newsletter. Edit or clear it in the issue editor. The unsubscribe link is added automatically.', 'letterrip' ) . '</p>';
+		echo '<p class="description">' . esc_html__( 'Copied into each new newsletter. Edit or clear it in the newsletter editor. The unsubscribe link is added automatically.', 'letterrip' ) . '</p>';
 	}
 
 	public static function hour_cap_field() {
@@ -172,7 +167,7 @@ class LetterRip_Settings {
 			esc_attr( self::OPTION ),
 			checked( self::track(), true, false ),
 			esc_html__( 'Track opens and clicks', 'letterrip' ),
-			esc_html__( 'Off by default. When on, each newsletter carries a one-pixel image, and its links go through a redirect on this site. Sent, open, click, bounce, unsubscribe, and confirmation events are saved with the subscriber. When off, nothing is added to a message and no event is saved. Opens are approximate (some mail apps load images on their own, and some block them).', 'letterrip' )
+			esc_html__( 'Off by default. When on, each newsletter carries a one-pixel image, and its links go through a redirect on this site. Sent, open, click, bounce, unsubscribe, and confirmation events are saved with the subscriber. When off, nothing is added to a message and no open or click is saved. Opens are approximate (some mail apps load images on their own, and some block them).', 'letterrip' )
 		);
 	}
 
@@ -182,7 +177,7 @@ class LetterRip_Settings {
 			esc_attr( self::OPTION ),
 			checked( self::utm(), true, false ),
 			esc_html__( 'Add campaign tags to links', 'letterrip' ),
-			esc_html__( 'Off by default. When on, links to this site get utm_source, utm_medium, and utm_campaign values, so analytics can count visits from each issue. Links to other sites and links that already carry a utm value stay as they are.', 'letterrip' )
+			esc_html__( 'Off by default. When on, links to this site get utm_source, utm_medium, and utm_campaign values, so analytics can count visits from each newsletter. Links to other sites and links that already carry a utm value stay as they are.', 'letterrip' )
 		);
 	}
 
@@ -264,9 +259,13 @@ class LetterRip_Settings {
 			LetterRip_Mail_Settings::refuse();
 			return (array) get_option( self::OPTION, array() ); // Nothing is saved.
 		}
+		if ( LetterRip_Webhooks::problem( $in ) ) {
+			LetterRip_Mail_Settings::refuse( 'settings_webhook_invalid' );
+			return (array) get_option( self::OPTION, array() ); // Nothing is saved.
+		}
 		$email = isset( $in['from_email'] ) ? LetterRip_Rules::normalize_email( $in['from_email'] ) : '';
 		return array(
-			'from_name'        => isset( $in['from_name'] ) ? substr( sanitize_text_field( $in['from_name'] ), 0, 80 ) : '',
+			'from_name'        => isset( $in['from_name'] ) ? mb_substr( sanitize_text_field( $in['from_name'] ), 0, 80 ) : '',
 			'from_email'       => $email,
 			'footer_html'      => LetterRip_Email_Layout::clean_footer( is_string( $in['footer_html'] ?? null ) ? $in['footer_html'] : '' ),
 			'hour_cap'         => LetterRip_Rules::clean_hour_cap( isset( $in['hour_cap'] ) ? $in['hour_cap'] : 0 ),
@@ -279,7 +278,7 @@ class LetterRip_Settings {
 			'show_resubscribe' => ! empty( $in['show_resubscribe'] ),
 			'retention_days'   => min( 3650, absint( $in['retention_days'] ?? 0 ) ),
 			'delete_data'      => ! empty( $in['delete_data'] ),
-		) + LetterRip_Mail_Settings::sanitize( $in ) + LetterRip_Weekly::sanitize( $in );
+		) + LetterRip_Mail_Settings::sanitize( $in ) + LetterRip_Weekly::sanitize( $in ) + LetterRip_Webhooks::sanitize( $in );
 	}
 
 	public static function field( $args ) {

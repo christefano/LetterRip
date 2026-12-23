@@ -28,25 +28,25 @@ class LetterRip_Store {
 		return wp_kses_post( (string) $html );
 	}
 
-	/** Create (id 0) or update. Returns the id, or 0 when the subject is empty. A locked row is never changed. */
-	public static function save( $id, $subject, $body, $template, $tag = '', $exclude = '', $layout = LetterRip_Email_Layout::DEFAULT_LAYOUT, $footer = null ) {
+	/** Create (id 0) or update. Returns the id, or 0 when the subject is empty. A locked row is never changed. $blocks is the JSON behind the body, or null for an HTML draft. */
+	public static function save( $id, $subject, $body, $template, $tag = '', $exclude = '', $layout = LetterRip_Email_Layout::DEFAULT_LAYOUT, $footer = null, $blocks = null ) {
 		if ( ! $id ) {
-			return self::save_issue( $id, $subject, $body, $template, $tag, $exclude, $layout, $footer );
+			return self::save_issue( $id, $subject, $body, $template, $tag, $exclude, $layout, $footer, $blocks );
 		}
 		$scope = 'issue_' . (int) $id;
 		if ( ! LetterRip_Lock::acquire( $scope ) ) {
 			return 0;
 		}
 		try {
-			return self::save_issue( $id, $subject, $body, $template, $tag, $exclude, $layout, $footer );
+			return self::save_issue( $id, $subject, $body, $template, $tag, $exclude, $layout, $footer, $blocks );
 		} finally {
 			LetterRip_Lock::release( $scope );
 		}
 	}
 
-	private static function save_issue( $id, $subject, $body, $template, $tag, $exclude, $layout, $footer ) {
+	private static function save_issue( $id, $subject, $body, $template, $tag, $exclude, $layout, $footer, $blocks ) {
 		global $wpdb;
-		$subject = substr( sanitize_text_field( (string) $subject ), 0, 191 );
+		$subject = mb_substr( sanitize_text_field( (string) $subject ), 0, 191 );
 		if ( '' === $subject ) {
 			return 0;
 		}
@@ -58,6 +58,7 @@ class LetterRip_Store {
 			'email_layout' => LetterRip_Email_Layout::clean( $layout ),
 			'footer_html'  => LetterRip_Email_Layout::clean_footer( $footer ?? ( $id ? '' : LetterRip_Settings::footer_html() ) ),
 			'exclude_tag'  => LetterRip_Rules::clean_tag( $exclude ),
+			'blocks'       => '' === (string) $blocks ? null : (string) $blocks,
 			'updated_at'   => current_time( 'mysql', true ),
 		);
 		if ( $id ) {
@@ -68,6 +69,7 @@ class LetterRip_Store {
 			if ( null === $footer ) {
 				unset( $data['footer_html'] );
 			}
+			LetterRip_Revisions::baseline( $row );
 			$data['previewed_at'] = null; // an edited message is previewed again before it is sent
 			$updated              = $wpdb->update(
 				self::table(),
@@ -77,12 +79,18 @@ class LetterRip_Store {
 					'status' => 'draft',
 				)
 			);
-			return false !== $updated ? (int) $id : 0;
+			if ( false === $updated ) {
+				return 0;
+			}
+			LetterRip_Revisions::record( $id );
+			return (int) $id;
 		}
 		$data['created_at'] = $data['updated_at'];
 		$data['status']     = 'draft';
 		$wpdb->insert( self::table(), $data );
-		return (int) $wpdb->insert_id;
+		$new = (int) $wpdb->insert_id;
+		LetterRip_Revisions::record( $new );
+		return $new;
 	}
 
 	/**
@@ -115,6 +123,7 @@ class LetterRip_Store {
 					'previewed_at'       => null,
 					'send_at'            => null,
 					'sent_at'            => null,
+					'sent_links'         => wp_json_encode( LetterRip_Tracking::links_for( $row ) ), // Delivered mail keeps its link numbers.
 					'updated_at'         => current_time( 'mysql', true ),
 				),
 				array(
@@ -137,7 +146,8 @@ class LetterRip_Store {
 			$row['target_tag'],
 			$row['exclude_tag'] ?? '',
 			$row['email_layout'] ?? '',
-			$row['footer_html'] ?? ''
+			$row['footer_html'] ?? '',
+			$row['blocks'] ?? null
 		) : 0;
 	}
 

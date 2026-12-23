@@ -12,9 +12,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 class LetterRip_Schema {
-	const REVISION = '3';
+	const REVISION = '8';
 	const OPTION   = 'letterrip_db_version';
-	const REQUIRED_TABLES = array( 'newsletter_subscribers', 'newsletters', 'newsletter_events' );
+	const REQUIRED_TABLES = array( 'newsletter_subscribers', 'newsletters', 'newsletter_events', 'webhook_deliveries', 'newsletter_revisions', 'subscriber_merges' );
 
 	public static function table( $name ) {
 		global $wpdb;
@@ -67,6 +67,8 @@ class LetterRip_Schema {
 			template varchar(30) NOT NULL DEFAULT 'announcement',
 			email_layout varchar(30) NOT NULL DEFAULT '',
 			footer_html longtext NULL,
+			blocks longtext NULL,
+			sent_links longtext NULL,
 			target_tag varchar(80) NOT NULL DEFAULT '',
 			exclude_tag varchar(80) NOT NULL DEFAULT '',
 			status varchar(15) NOT NULL DEFAULT 'draft',
@@ -101,6 +103,56 @@ class LetterRip_Schema {
 			KEY issue_type_subscriber (newsletter_id,type,subscriber_id),
 			KEY activity_page (subscriber_id,created_at,id),
 			KEY retention (type,created_at)
+		) ENGINE=InnoDB {$charset_collate};";
+
+		$webhook_deliveries = self::table( 'webhook_deliveries' );
+		$sql[] = "CREATE TABLE {$webhook_deliveries} (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			delivery_key char(36) NOT NULL DEFAULT '',
+			event varchar(40) NOT NULL DEFAULT '',
+			object_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			url varchar(500) NOT NULL DEFAULT '',
+			status varchar(15) NOT NULL DEFAULT 'queued',
+			attempts tinyint unsigned NOT NULL DEFAULT 0,
+			result varchar(191) NOT NULL DEFAULT '',
+			next_at datetime DEFAULT NULL,
+			created_at datetime DEFAULT NULL,
+			PRIMARY KEY  (id),
+			KEY due (status,next_at),
+			KEY created_at (created_at)
+		) ENGINE=InnoDB {$charset_collate};";
+		$newsletter_revisions = self::table( 'newsletter_revisions' );
+		$sql[] = "CREATE TABLE {$newsletter_revisions} (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			newsletter_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			author_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			subject varchar(191) NOT NULL DEFAULT '',
+			body longtext NULL,
+			email_layout varchar(30) NOT NULL DEFAULT '',
+			footer_html longtext NULL,
+			blocks longtext NULL,
+			created_at datetime DEFAULT NULL,
+			PRIMARY KEY  (id),
+			KEY newsletter_id (newsletter_id,id)
+		) ENGINE=InnoDB {$charset_collate};";
+		$subscriber_merges = self::table( 'subscriber_merges' );
+		$sql[] = "CREATE TABLE {$subscriber_merges} (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			kept_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			gone_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			owner_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			gone_email varchar(191) NOT NULL DEFAULT '',
+			gone_token varchar(40) NOT NULL DEFAULT '',
+			snapshot longtext NOT NULL,
+			opted_out tinyint(1) unsigned NOT NULL DEFAULT 0,
+			author_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			created_at datetime DEFAULT NULL,
+			PRIMARY KEY  (id),
+			KEY kept_id (kept_id),
+			KEY gone_id (gone_id),
+			KEY owner_id (owner_id),
+			KEY gone_email (gone_email),
+			KEY gone_token (gone_token)
 		) ENGINE=InnoDB {$charset_collate};";
 
 		dbDelta( $sql );

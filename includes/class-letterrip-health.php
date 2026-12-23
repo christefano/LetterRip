@@ -83,7 +83,7 @@ class LetterRip_Health {
 
 	public static function missed() {
 		if ( LetterRip_Missed_Schedules::all() ) {
-			return self::result( 'missed', 'recommended', __( 'A scheduled send was missed', 'letterrip' ), __( 'A scheduled newsletter did not start within an hour and returned to draft. Schedule it again or send it now.', 'letterrip' ), array( array( __( 'Review issues', 'letterrip' ), LetterRip_Admin::url() ) ) );
+			return self::result( 'missed', 'recommended', __( 'A scheduled send was missed', 'letterrip' ), __( 'A scheduled newsletter did not start within an hour and returned to draft. Schedule it again or send it now.', 'letterrip' ), array( array( __( 'Review newsletters', 'letterrip' ), LetterRip_Admin::url() ) ) );
 		}
 		return self::result( 'missed', 'good', __( 'No scheduled sends were missed', 'letterrip' ), __( 'Every scheduled newsletter started on time.', 'letterrip' ), array() );
 	}
@@ -102,7 +102,7 @@ class LetterRip_Health {
 				return self::queue_unavailable();
 			}
 			if ( $scheduled ) {
-				return self::queue_issue( $scheduled, 'critical', __( 'A scheduled issue is overdue', 'letterrip' ), __( 'An issue is still scheduled beyond the delivery grace period or has no send time.', 'letterrip' ) );
+				return self::queue_issue( $scheduled, 'critical', __( 'A scheduled newsletter is overdue', 'letterrip' ), __( 'A newsletter is still scheduled beyond the delivery grace period or has no send time.', 'letterrip' ) );
 			}
 
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Limit checks of per-issue cron events.
@@ -129,7 +129,7 @@ class LetterRip_Health {
 					continue;
 				}
 				if ( $due ) {
-					return self::queue_issue( $id, 'critical', __( 'A sending issue is overdue', 'letterrip' ), __( 'An issue has been waiting to resume beyond the delivery grace period.', 'letterrip' ) );
+					return self::queue_issue( $id, 'critical', __( 'A sending newsletter is overdue', 'letterrip' ), __( 'A newsletter has been waiting to resume beyond the delivery grace period.', 'letterrip' ) );
 				}
 				$missing = $id;
 			}
@@ -138,12 +138,12 @@ class LetterRip_Health {
 		}
 
 		if ( $missing ) {
-			return self::queue_issue( $missing, 'recommended', __( 'A sending issue has no resume event', 'letterrip' ), __( 'No active send or scheduled resume was found for an issue. Maintenance normally restores missing resume events.', 'letterrip' ) );
+			return self::queue_issue( $missing, 'recommended', __( 'A sending newsletter has no resume event', 'letterrip' ), __( 'No active send or scheduled resume was found for a newsletter. Maintenance normally restores missing resume events.', 'letterrip' ) );
 		}
 		if ( count( $sending ) > self::SENDING_LIMIT ) {
-			return self::result( 'queue', 'recommended', __( 'The delivery queue was partly checked', 'letterrip' ), __( 'Some sending issues were outside the diagnostic limit. Review the Newsletters list for other delays.', 'letterrip' ), array( array( __( 'Review issues', 'letterrip' ), LetterRip_Admin::url() ) ) );
+			return self::result( 'queue', 'recommended', __( 'The delivery queue was partly checked', 'letterrip' ), __( 'Some sending newsletters were outside the diagnostic limit. Review the Newsletters list for other delays.', 'letterrip' ), array( array( __( 'Review newsletters', 'letterrip' ), LetterRip_Admin::url() ) ) );
 		}
-		return self::result( 'queue', 'good', __( 'The delivery queue has no overdue issues', 'letterrip' ), __( 'Paused and trashed issues are excluded from this check.', 'letterrip' ), array() );
+		return self::result( 'queue', 'good', __( 'The delivery queue has no overdue newsletters', 'letterrip' ), __( 'Paused and trashed newsletters are excluded from this check.', 'letterrip' ), array() );
 	}
 
 	private static function queue_unavailable() {
@@ -152,7 +152,7 @@ class LetterRip_Health {
 
 	private static function queue_issue( $id, $status, $label, $description ) {
 		$url = LetterRip_Admin::url( array( 'nl' => 'edit', 'id' => (int) $id ) );
-		return self::result( 'queue', $status, $label, $description, array( array( __( 'Review issue progress', 'letterrip' ), $url ) ) );
+		return self::result( 'queue', $status, $label, $description, array( array( __( 'Review newsletter progress', 'letterrip' ), $url ) ) );
 	}
 
 	public static function schema() {

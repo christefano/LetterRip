@@ -199,7 +199,7 @@ class LetterRip_Preferences {
 		list( $row, $new ) = $parsed;
 		$other = LetterRip_Subscribers::find_by_email( $new );
 		if ( $other ) {
-			return (int) $other['id'] === (int) $row['id'] ? 'address_changed' : 'address_exists';
+			return $new === $other['email'] && (int) $other['id'] === (int) $row['id'] ? 'address_changed' : 'address_exists';
 		}
 		LetterRip_Subscribers::flush_cache();
 		$previous = $wpdb->suppress_errors();
@@ -272,7 +272,7 @@ class LetterRip_Preferences {
 		if ( ! empty( $row['pause_until'] ) && strtotime( $row['pause_until'] . ' UTC' ) > time() ) {
 			$pause = get_date_from_gmt( $row['pause_until'], 'Y-m-d' );
 		}
-		$out .= '<p><label>' . esc_html__( 'Pause newsletters until', 'letterrip' ) . '<br><input type="date" name="pause_until" value="' . esc_attr( $pause ) . '"></label><br><small>' . esc_html__( 'Delivery resumes on that date. Leave blank to receive every issue.', 'letterrip' ) . '</small></p>'
+		$out .= '<p><label>' . esc_html__( 'Pause newsletters until', 'letterrip' ) . '<br><input type="date" name="pause_until" value="' . esc_attr( $pause ) . '"></label><br><small>' . esc_html__( 'Delivery resumes on that date. Leave blank to receive every newsletter.', 'letterrip' ) . '</small></p>'
 			. '<p><label><input type="checkbox" name="tracking" value="1"' . checked( empty( $row['tracking_optout'] ), true, false ) . '> ' . esc_html__( 'Allow open and click tracking for this address', 'letterrip' ) . '</label></p>'
 			. '<p><label>' . esc_html__( 'New email address', 'letterrip' ) . '<br><input type="email" name="new_email" maxlength="191" value=""></label><br><small>' . esc_html( sprintf( /* translators: %s: current address. */ __( 'A confirmation link goes to the new address. Newsletters keep going to %s until it is confirmed.', 'letterrip' ), $row['email'] ) ) . '</small></p>'
 			. '<p><button type="submit">' . esc_html__( 'Save preferences', 'letterrip' ) . '</button></p></form>';

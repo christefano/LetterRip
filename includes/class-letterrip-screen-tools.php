@@ -10,6 +10,256 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class LetterRip_Screen_Tools {
 
+	const REPORT_PAGE_SIZE = 20;
+
+	/** Column key => heading, shared by the report table and its CSV export. */
+	private static function report_columns() {
+		return array(
+			'subject'        => __( 'Newsletter', 'letterrip' ),
+			'sent_at'        => __( 'Last sent', 'letterrip' ),
+			'sent'           => __( 'Sent', 'letterrip' ),
+			'failed'         => __( 'Delivery failures', 'letterrip' ),
+			'opens'          => __( 'Unique opens', 'letterrip' ),
+			'open_rate'      => __( 'Open rate', 'letterrip' ),
+			'clicks'         => __( 'Unique clicks', 'letterrip' ),
+			'click_rate'     => __( 'Click rate', 'letterrip' ),
+			'clicks_per_open' => __( 'Clicks per open', 'letterrip' ),
+			'unsubscribes'   => __( 'Unsubscribes', 'letterrip' ),
+			'bounces'        => __( 'Bounces', 'letterrip' ),
+		);
+	}
+
+	/** A percentage with one decimal place, or an empty string when there is nothing to divide by. */
+	public static function rate( $part, $whole ) {
+		return (int) $whole > 0 ? number_format_i18n( 100 * (int) $part / (int) $whole, 1 ) . '%' : '';
+	}
+
+	/** The values of one report row, keyed as report_columns(). */
+	private static function report_cells( array $r ) {
+		$r['sent_at']         = $r['sent_at'] ? get_date_from_gmt( $r['sent_at'], 'Y-m-d' ) : '';
+		$r['open_rate']       = self::rate( $r['opens'], $r['sent'] );
+		$r['click_rate']      = self::rate( $r['clicks'], $r['sent'] );
+		$r['clicks_per_open'] = self::rate( $r['clicks'], $r['opens'] );
+		$cells                = array();
+		foreach ( array_keys( self::report_columns() ) as $key ) {
+			$cells[ $key ] = (string) $r[ $key ];
+		}
+		return $cells;
+	}
+
+	/** Every report row as CSV, with spreadsheet formulas escaped. */
+	public static function report_csv() {
+		$csv = LetterRip_Rules::csv_line( array_values( self::report_columns() ), true );
+		foreach ( LetterRip_Events::summary() as $r ) {
+			$csv .= LetterRip_Rules::csv_line( array_values( self::report_cells( $r ) ), true );
+		}
+		return $csv;
+	}
+
+	private static function table_open( array $headings ) {
+		echo '<table class="widefat striped"><thead><tr>';
+		foreach ( $headings as $label ) {
+			echo '<th scope="col">' . esc_html( $label ) . '</th>';
+		}
+		echo '</tr></thead><tbody>';
+	}
+
+	/** The page number in $key, kept between 1 and the last page. */
+	private static function page_number( $key, $total ) {
+		$page = isset( $_GET[ $key ] ) ? absint( wp_unslash( $_GET[ $key ] ) ) : 1; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- a page choice, no change is made.
+		return max( 1, min( $page, (int) ceil( $total / self::REPORT_PAGE_SIZE ) ) );
+	}
+
+	private static function pager( $key, $page, $total ) {
+		$pages = (int) ceil( $total / self::REPORT_PAGE_SIZE );
+		if ( $pages < 2 ) {
+			return;
+		}
+		$links = paginate_links(
+			array(
+				'base'    => add_query_arg( $key, '%#%' ),
+				'format'  => '',
+				'current' => $page,
+				'total'   => $pages,
+			)
+		);
+		echo '<div class="tablenav"><div class="tablenav-pages">' . wp_kses_post( $links ) . '</div></div>';
+	}
+
+	/** The Reports tab. A subject opens the newsletter with its full report. */
+	public static function reports() {
+		$rows = LetterRip_Events::summary();
+		echo '<h2>' . esc_html__( 'Reports', 'letterrip' ) . '</h2>';
+		if ( ! $rows ) {
+			echo '<p>' . esc_html__( 'No reports yet. Turn on Track opens and clicks in Settings, then send a newsletter.', 'letterrip' ) . '</p>';
+		} else {
+			self::report_overview( $rows );
+			self::report_table( $rows );
+		}
+		self::report_links();
+		self::report_growth();
+		$issues = self::recent_issues( $rows );
+		self::report_active( $issues );
+		self::report_inactive( $issues );
+		echo LetterRip_Screen_Subscribers::returning_html() . LetterRip_Screen_Subscribers::sources_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in both methods.
+		LetterRip_Screen_Subscribers::reason_counts();
+	}
+
+	private static function report_overview( array $rows ) {
+		$mailed = array();
+		$best   = null;
+		foreach ( $rows as $r ) {
+			if ( (int) $r['sent'] < 1 ) {
+				continue;
+			}
+			$mailed[] = $r;
+			if ( ! $best || $r['opens'] / $r['sent'] > $best['opens'] / $best['sent'] ) {
+				$best = $r;
+			}
+		}
+		if ( ! $best ) {
+			return;
+		}
+		$newest = array_slice( $mailed, 0, 10 );
+		$opens  = 0;
+		$clicks = 0;
+		foreach ( $newest as $r ) {
+			$opens  += $r['opens'] / $r['sent'];
+			$clicks += $r['clicks'] / $r['sent'];
+		}
+		$n = count( $newest );
+		/* translators: 1: number of newsletters, 2: open rate, 3: click rate. */
+		echo '<p><strong>' . esc_html( sprintf( __( 'Average of the newest %1$d: open rate %2$s, click rate %3$s.', 'letterrip' ), $n, number_format_i18n( 100 * $opens / $n, 1 ) . '%', number_format_i18n( 100 * $clicks / $n, 1 ) . '%' ) ) . '</strong><br>';
+		/* translators: 1: newsletter subject, 2: open rate. */
+		echo esc_html( sprintf( __( 'Best open rate: %1$s (%2$s).', 'letterrip' ), $best['subject'], self::rate( $best['opens'], $best['sent'] ) ) ) . '</p>';
+	}
+
+	private static function report_table( array $rows ) {
+		$export = wp_nonce_url( admin_url( 'admin-post.php?action=letterrip_newsletter_export_reports' ), LetterRip_Actions::nonce_name( 'export_reports' ) );
+		echo '<p><a class="button" href="' . esc_url( $export ) . '">' . esc_html__( 'Export CSV', 'letterrip' ) . '</a></p>';
+		$page = self::page_number( 'pg', count( $rows ) );
+		self::table_open( self::report_columns() );
+		foreach ( array_slice( $rows, ( $page - 1 ) * self::REPORT_PAGE_SIZE, self::REPORT_PAGE_SIZE ) as $r ) {
+			$url   = LetterRip_Admin::url(
+				array(
+					'tab' => 'newsletters',
+					'nl'  => 'view',
+					'id'  => (int) $r['id'],
+				)
+			);
+			$cells = self::report_cells( $r );
+			echo '<tr><td><a href="' . esc_url( $url ) . '">' . esc_html( $cells['subject'] ) . '</a></td>';
+			foreach ( array_slice( $cells, 1 ) as $cell ) {
+				echo '<td>' . esc_html( $cell ) . '</td>';
+			}
+			echo '</tr>';
+		}
+		echo '</tbody></table>';
+		self::pager( 'pg', $page, count( $rows ) );
+		echo '<p class="description">' . esc_html__( 'Opens are approximate. Some mail apps load images by themselves, and some block them.', 'letterrip' ) . '</p>';
+		echo '<p class="description">' . esc_html__( 'An unsubscribe or a bounce counts toward the newest newsletter sent to that address.', 'letterrip' ) . '</p>';
+		if ( LetterRip_Settings::retention_days() ) {
+			/* translators: %d: number of days. */
+			echo '<p class="description">' . esc_html( sprintf( __( 'Opens and clicks older than %d days are removed, so older newsletters show fewer.', 'letterrip' ), LetterRip_Settings::retention_days() ) ) . '</p>';
+		}
+	}
+
+	private static function report_links() {
+		$links = LetterRip_Events::top_links();
+		if ( ! $links ) {
+			return;
+		}
+		echo '<h2>' . esc_html__( 'Top links', 'letterrip' ) . '</h2>';
+		self::table_open( array( __( 'Link', 'letterrip' ), __( 'Clicks', 'letterrip' ), __( 'People', 'letterrip' ) ) );
+		foreach ( $links as $l ) {
+			echo '<tr><td style="word-break:break-all;">' . esc_html( $l['url'] ) . '</td><td>' . (int) $l['clicks'] . '</td><td>' . (int) $l['people'] . '</td></tr>';
+		}
+		echo '</tbody></table>';
+	}
+
+	private static function report_growth() {
+		echo '<h2>' . esc_html__( 'Growth by month', 'letterrip' ) . '</h2>';
+		echo '<p class="description">' . esc_html__( 'Confirmations, unsubscribes, and bounces are counted only while Track opens and clicks is on.', 'letterrip' ) . '</p>';
+		self::table_open( array( __( 'Month', 'letterrip' ), __( 'Signups', 'letterrip' ), __( 'Confirmations', 'letterrip' ), __( 'Unsubscribes', 'letterrip' ), __( 'Bounces', 'letterrip' ) ) );
+		foreach ( LetterRip_Events::growth() as $month => $counts ) {
+			echo '<tr><td>' . esc_html( $month ) . '</td>';
+			foreach ( $counts as $n ) {
+				echo '<td>' . (int) $n . '</td>';
+			}
+			echo '</tr>';
+		}
+		echo '</tbody></table>';
+	}
+
+	/** The ids of the newest 5 mailed newsletters. */
+	private static function recent_issues( array $rows ) {
+		$issues = array();
+		foreach ( $rows as $r ) {
+			if ( (int) $r['sent'] > 0 && count( $issues ) < 5 ) {
+				$issues[] = (int) $r['id'];
+			}
+		}
+		return $issues;
+	}
+
+	/** One linked email per reader, with the opened count when the rows carry it. */
+	private static function reader_table( array $readers ) {
+		$headings = array( __( 'Email', 'letterrip' ) );
+		if ( isset( $readers[0]['opened'] ) ) {
+			$headings[] = __( 'Newsletters opened', 'letterrip' );
+		}
+		self::table_open( $headings );
+		foreach ( $readers as $s ) {
+			$url = LetterRip_Admin::url(
+				array(
+					'tab' => 'subscribers',
+					'sub' => 'edit',
+					'id'  => (int) $s['id'],
+				)
+			);
+			echo '<tr><td><a href="' . esc_url( $url ) . '">' . esc_html( $s['email'] ) . '</a></td>';
+			if ( isset( $s['opened'] ) ) {
+				echo '<td>' . (int) $s['opened'] . '</td>';
+			}
+			echo '</tr>';
+		}
+		echo '</tbody></table>';
+	}
+
+	private static function report_active( array $issues ) {
+		echo '<h2>' . esc_html__( 'Active readers', 'letterrip' ) . '</h2>';
+		if ( ! $issues ) {
+			echo '<p>' . esc_html__( 'This list appears after a newsletter is sent with tracking on.', 'letterrip' ) . '</p>';
+			return;
+		}
+		$total = LetterRip_Events::active( $issues, 0, 0 )['total'];
+		$page  = self::page_number( 'apg', $total );
+		/* translators: %d: number of readers. */
+		echo '<p>' . esc_html( sprintf( _n( '%d reader opened at least one of the last 5 newsletters.', '%d readers opened at least one of the last 5 newsletters.', $total, 'letterrip' ), $total ) ) . '</p>';
+		if ( ! $total ) {
+			return;
+		}
+		self::reader_table( LetterRip_Events::active( $issues, self::REPORT_PAGE_SIZE, ( $page - 1 ) * self::REPORT_PAGE_SIZE )['rows'] );
+		self::pager( 'apg', $page, $total );
+	}
+
+	private static function report_inactive( array $issues ) {
+		echo '<h2>' . esc_html__( 'Readers who opened none of the last 5 newsletters', 'letterrip' ) . '</h2>';
+		if ( count( $issues ) < 5 ) {
+			echo '<p>' . esc_html__( 'This list appears after 5 newsletters are sent with tracking on.', 'letterrip' ) . '</p>';
+			return;
+		}
+		$total = LetterRip_Events::inactive( $issues, 0, 0 )['total'];
+		$page  = self::page_number( 'ipg', $total );
+		/* translators: %d: number of readers. */
+		echo '<p>' . esc_html( sprintf( _n( '%d reader received all 5 and opened none.', '%d readers received all 5 and opened none.', $total, 'letterrip' ), $total ) ) . '</p>';
+		if ( ! $total ) {
+			return;
+		}
+		self::reader_table( LetterRip_Events::inactive( $issues, self::REPORT_PAGE_SIZE, ( $page - 1 ) * self::REPORT_PAGE_SIZE )['rows'] );
+		self::pager( 'ipg', $page, $total );
+	}
+
 	public static function templates() {
 		$view = isset( $_GET['tpl'] ) ? sanitize_key( wp_unslash( $_GET['tpl'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- a screen choice, no change is made.
 		$id   = isset( $_GET['id'] ) ? (int) $_GET['id'] : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
@@ -92,11 +342,7 @@ class LetterRip_Screen_Tools {
 			wp_editor(
 				$row ? $row['body'] : '',
 				'letterrip_template_body',
-				array(
-					'textarea_name' => 'body',
-					'media_buttons' => false,
-					'textarea_rows' => 16,
-				)
+				LetterRip_Screens::editor_settings( 'body', 16 )
 			);
 			echo '<p class="description">' . esc_html__( 'Merge tags: {first_name}, {last_name}, {unsubscribe_url}, {confirm_url}, {preferences_url}, {years_subscribed}.', 'letterrip' ) . '</p>';
 			submit_button( __( 'Save template', 'letterrip' ) );
@@ -136,10 +382,10 @@ class LetterRip_Screen_Tools {
 			echo '<input type="hidden" name="field_required_present" value="1">';
 			echo '<input type="hidden" name="field_existing" value="1">';
 			echo '<input type="hidden" name="field_key" value="' . esc_attr( $key ) . '">';
-			echo '<input type="text" name="field_label" aria-label="' . esc_attr( sprintf( __( 'Label for %s', 'letterrip' ), $key ) ) . '" value="' . esc_attr( $label ) . '" required> ';
+			echo '<input type="text" name="field_label" aria-label="' . esc_attr( sprintf( /* translators: %s: field name */ __( 'Label for %s', 'letterrip' ), $key ) ) . '" value="' . esc_attr( $label ) . '" required> ';
 			submit_button( __( 'Save field', 'letterrip' ), 'secondary', '', false );
 			echo '</form></td><td>';
-			echo '<input type="checkbox" name="field_required" value="1" form="' . esc_attr( $form_id ) . '" aria-label="' . esc_attr( sprintf( __( 'Require %s', 'letterrip' ), $label ) ) . '"' . checked( isset( $required[ $key ] ), true, false ) . disabled( 'email', $key, false ) . '>';
+			echo '<input type="checkbox" name="field_required" value="1" form="' . esc_attr( $form_id ) . '" aria-label="' . esc_attr( sprintf( /* translators: %s: field name */ __( 'Require %s', 'letterrip' ), $label ) ) . '"' . checked( isset( $required[ $key ] ), true, false ) . disabled( 'email', $key, false ) . '>';
 			echo '</td><td>';
 			if ( isset( $custom[ $key ] ) ) {
 				LetterRip_Screens::form_open( 'delete_field', 'data-letterrip-confirm="' . esc_attr__( 'Confirm deletion of this field and its subscriber values.', 'letterrip' ) . '"' );

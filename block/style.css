@@ -33,3 +33,18 @@
 	font-size: .875rem;
 	line-height: 1.4;
 }
+
+.letterrip-signup-topics {
+	border: 0;
+	padding: 0;
+	margin-block-end: 1em;
+}
+
+.letterrip-signup-topics label {
+	margin-inline-end: 1em;
+}
+
+.letterrip-signup-consent input,
+.letterrip-signup-topics input {
+	inline-size: auto;
+}

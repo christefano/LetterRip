@@ -203,6 +203,8 @@ class LetterRip_Batch {
 			return array( 'nl_progress_error', $sent, $total );
 		}
 		self::clear_resume( $id );
+		/** An issue finished sending. $status is sent, partial, or failed. */
+		do_action( 'letterrip_issue_finished', $id, $status );
 		return array( 'sent' === $status ? 'nl_done' : 'nl_delivery_failed', $sent, $total );
 	}
 
@@ -229,6 +231,6 @@ class LetterRip_Batch {
 	}
 
 	public static function recipient_count( $tag = '', $exclude = '' ) {
-		return LetterRip_Subscribers::count_subscribed( (string) $tag, (string) $exclude );
+		return LetterRip_Subscribers::count_receiving( (string) $tag, (string) $exclude );
 	}
 }

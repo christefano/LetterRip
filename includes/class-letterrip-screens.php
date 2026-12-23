@@ -21,6 +21,9 @@ class LetterRip_Screens {
 			case 'fields':
 				LetterRip_Screen_Tools::fields();
 				break;
+			case 'reports':
+				LetterRip_Screen_Tools::reports();
+				break;
 			case 'templates':
 				LetterRip_Screen_Tools::templates();
 				break;
@@ -33,8 +36,10 @@ class LetterRip_Screens {
 			default:
 				if ( 'edit' === $nl ) {
 					LetterRip_Screen_Newsletters::editor( $id );
-				} elseif ( 'preview' === $nl ) {
-					LetterRip_Screen_Newsletters::preview( $id );
+				} elseif ( 'revision' === $nl ) {
+					LetterRip_Revisions::screen( $id, isset( $_GET['rev'] ) ? (int) $_GET['rev'] : 0 ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- a read-only comparison.
+				} elseif ( 'preview' === $nl || 'view' === $nl ) {
+					LetterRip_Screen_Newsletters::preview( $id, 'view' === $nl );
 				} else {
 					LetterRip_Screen_Newsletters::newsletters();
 				}
@@ -47,4 +52,31 @@ class LetterRip_Screens {
 		wp_nonce_field( LetterRip_Actions::nonce_name( $action ) );
 	}
 
+	/**
+	 * The settings every LetterRip message editor uses. Images can be dragged and resized.
+	 * Pasted pictures are refused, because mail apps drop inline image data.
+	 *
+	 * @param string $textarea_name The posted field name.
+	 * @param int    $rows          Editor height.
+	 * @param bool   $compact       A short footer or settings editor.
+	 * @param bool   $media         Show Add Media.
+	 */
+	public static function editor_settings( $textarea_name, $rows, $compact = false, $media = false ) {
+		$tinymce = array(
+			'toolbar1'          => $compact ? 'bold,italic,link,unlink,undo,redo' : 'formatselect,bold,italic,bullist,numlist,blockquote,alignleft,aligncenter,alignright,link,unlink,undo,redo,wp_adv',
+			'object_resizing'   => true,
+			'paste_data_images' => false,
+			'content_style'     => 'img { max-width: 100%; height: auto; cursor: move; }',
+		);
+		if ( ! $compact ) {
+			$tinymce['toolbar2'] = 'strikethrough,hr,forecolor,pastetext,removeformat,charmap,outdent,indent,wp_help';
+		}
+		return array(
+			'textarea_name' => $textarea_name,
+			'textarea_rows' => $rows,
+			'media_buttons' => $media,
+			'teeny'         => $compact,
+			'tinymce'       => $tinymce,
+		);
+	}
 }

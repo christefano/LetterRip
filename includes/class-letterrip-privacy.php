@@ -65,7 +65,7 @@ class LetterRip_Privacy {
 		if ( $wpdb->last_error ) {
 			return self::profile_export_error();
 		}
-		if ( $c && LetterRip_Rules::normalize_email( $c['email'] ) !== $email ) {
+		if ( $c && LetterRip_Rules::normalize_email( $c['email'] ) !== $email && LetterRip_Merge::owner_by_email( $email ) !== (int) $c['id'] ) {
 			$c = null;
 		}
 		$groups = array();
@@ -81,6 +81,17 @@ class LetterRip_Privacy {
 					$c,
 					$fields + array( 'confirm_due' => __( 'Confirmation queued for (UTC)', 'letterrip' ) ) + $definitions
 				);
+				foreach ( LetterRip_Merge::of( $c['id'] ) as $merge ) {
+					$saved = (array) json_decode( $merge['snapshot'], true );
+					foreach ( array( 'kept', 'gone' ) as $side ) {
+						$groups[] = self::profile_group(
+							'letterrip-newsletter-merged-' . (int) $merge['id'],
+							__( 'Newsletter subscriber before a merge', 'letterrip' ),
+							$saved[ $side ] + $saved[ $side . '_values' ],
+							$fields + $definitions
+						);
+					}
+				}
 			}
 			$legacy = LetterRip_Legacy::archived_profile( $email );
 			if ( is_wp_error( $legacy ) ) {
@@ -188,14 +199,33 @@ class LetterRip_Privacy {
 				$wpdb->prepare( 'SELECT id, email FROM %i WHERE email = %s FOR UPDATE', LetterRip_Subscribers::table(), $email ),
 				ARRAY_A
 			);
-			$rows_ok = ! $wpdb->last_error
-				&& ( ! $row || ( LetterRip_Rules::normalize_email( $row['email'] ) === $email && LetterRip_Subscribers::delete( (int) $row['id'] ) ) );
+			$failed = (bool) $wpdb->last_error;
+			$owner  = $row || $failed ? 0 : LetterRip_Merge::owner_by_email( $email );
+			$emails = array( $email );
+			if ( $row && LetterRip_Rules::normalize_email( $row['email'] ) !== $email ) {
+				$failed = true;
+			} elseif ( $row || $owner ) {
+				// A merged contact is one person, so every address it had is erased.
+				$row    = $row ? $row : LetterRip_Subscribers::get( $owner );
+				$emails = $row ? array_unique( array_merge( $emails, array( $row['email'] ), array_column( LetterRip_Merge::of( $row['id'] ), 'gone_email' ) ) ) : $emails;
+				$failed = ! $row || ! LetterRip_Subscribers::delete( (int) $row['id'] );
+			}
+			$rows_ok = ! $failed && ! $wpdb->last_error;
 			if ( ! $rows_ok ) {
 				return self::erasure_result( false, true );
 			}
-			$copy   = $wpdb->delete( $wpdb->options, array( 'option_name' => LetterRip_Custom_Fields::archive_option( $email ) ) );
-			$legacy = self::erase_legacy( $email );
-			if ( false === $copy || is_wp_error( $legacy ) || ! LetterRip_Lock::owns( LetterRip_Custom_Fields::LOCK ) || false === $wpdb->query( 'COMMIT' ) ) {
+			$copy   = 0;
+			$legacy = false;
+			foreach ( $emails as $address ) {
+				$deleted = $wpdb->delete( $wpdb->options, array( 'option_name' => LetterRip_Custom_Fields::archive_option( $address ) ) );
+				$erased  = self::erase_legacy( $address );
+				if ( false === $deleted || is_wp_error( $erased ) ) {
+					return self::erasure_result( false, true );
+				}
+				$copy  += $deleted;
+				$legacy = $legacy || $erased;
+			}
+			if ( ! LetterRip_Lock::owns( LetterRip_Custom_Fields::LOCK ) || false === $wpdb->query( 'COMMIT' ) ) {
 				return self::erasure_result( false, true );
 			}
 			$committed = true;

@@ -27,12 +27,13 @@ class LetterRip_Unsubscribe {
 		}
 		if ( LetterRip_Rules::STATUS_UNSUBSCRIBED === $subscriber['status'] ) {
 			LetterRip_Subscribers::clear_reopen( (int) $subscriber['id'], $subscriber['token'] ); // Cancels a re-subscribe request. A reason already given is kept.
+			LetterRip_Merge::note_opt_out( (int) $subscriber['id'] );
 		} else {
 			if ( ! LetterRip_Subscribers::set_status( (int) $subscriber['id'], LetterRip_Rules::STATUS_UNSUBSCRIBED, $subscriber['token'] ) ) {
 				$current = LetterRip_Subscribers::find_by_token( $token );
 				return $current && LetterRip_Rules::STATUS_UNSUBSCRIBED === $current['status'] ? 'unsubscribed' : 'unsubscribe_bad';
 			}
-			LetterRip_Events::record( 'unsubscribe', (int) $subscriber['id'] );
+			LetterRip_Events::record_exit( 'unsubscribe', (int) $subscriber['id'] );
 		}
 		return 'unsubscribed';
 	}

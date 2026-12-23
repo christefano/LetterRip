@@ -76,6 +76,32 @@ class LetterRip_Content {
 		return $out;
 	}
 
+	/** Newest items of an RSS or Atom feed, or a WP_Error when it can't be read. WordPress refuses private addresses. */
+	public static function feed( $url, $limit ) {
+		require_once ABSPATH . WPINC . '/feed.php';
+		$minutes = static function () {
+			return 5 * MINUTE_IN_SECONDS;
+		};
+		add_filter( 'wp_feed_cache_transient_lifetime', $minutes, 99 );
+		$feed = fetch_feed( $url );
+		remove_filter( 'wp_feed_cache_transient_lifetime', $minutes, 99 );
+		if ( is_wp_error( $feed ) ) {
+			return $feed;
+		}
+		$plain = static function ( $text ) {
+			return html_entity_decode( (string) $text, ENT_QUOTES, 'UTF-8' );
+		};
+		$out   = array();
+		foreach ( $feed->get_items( 0, max( 1, (int) $limit ) ) as $entry ) {
+			$link = $plain( $entry->get_permalink() );
+			if ( '' !== $link ) {
+				$time  = (int) $entry->get_date( 'U' );
+				$out[] = self::item( 'feed', $plain( $entry->get_title() ), $link, $time ? wp_date( get_option( 'date_format' ), $time ) : '', $plain( wp_trim_words( (string) $entry->get_description(), 40 ) ) );
+			}
+		}
+		return $out;
+	}
+
 	/** The small block an item inserts: title link, date, excerpt. */
 	public static function item_html( array $i ) {
 		$html = '<p><strong><a href="' . esc_url( $i['url'] ) . '">' . esc_html( $i['title'] ) . '</a></strong>';

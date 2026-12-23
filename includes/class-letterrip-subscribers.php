@@ -32,10 +32,17 @@ class LetterRip_Subscribers {
 		return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$t} WHERE id = %d", (int) $id ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from LetterRip_Schema::table().
 	}
 
+	/** The subscriber with this address, or the one it was merged into. Compare the email when only an exact match will do. */
 	public static function find_by_email( $email ) {
 		global $wpdb;
-		$t = self::table();
-		return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$t} WHERE email = %s", strtolower( trim( (string) $email ) ) ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from LetterRip_Schema::table().
+		$t     = self::table();
+		$email = strtolower( trim( (string) $email ) );
+		$row   = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$t} WHERE email = %s", $email ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from LetterRip_Schema::table().
+		if ( $row || '' === $email || $wpdb->last_error ) {
+			return $row;
+		}
+		$owner = LetterRip_Merge::owner_by_email( $email );
+		return $owner ? self::get( $owner ) : null;
 	}
 
 	public static function find_by_token( $token ) {
@@ -45,7 +52,12 @@ class LetterRip_Subscribers {
 		if ( 32 !== strlen( $token ) ) {
 			return null;
 		}
-		return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$t} WHERE token = %s", $token ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from LetterRip_Schema::table().
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$t} WHERE token = %s", $token ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from LetterRip_Schema::table().
+		if ( $row || $wpdb->last_error ) {
+			return $row;
+		}
+		$owner = LetterRip_Merge::owner_by_token( $token ); // A link from before a merge acts on the merged contact.
+		return $owner ? self::get( $owner ) : null;
 	}
 
 	/**
@@ -60,9 +72,25 @@ class LetterRip_Subscribers {
 		if ( LetterRip_Confirm::CONSENT_SOURCE === $source ) {
 			$text = trim( preg_replace( '/\s+/', ' ', wp_strip_all_tags( LetterRip_Mail_Settings::text( 'confirm_body' ) ) ) );
 			$text = str_replace( '{site}', wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ), $text );
-			return substr( $text, 0, 255 );
+			return mb_substr( $text, 0, 255 );
 		}
 		return __( 'Subscribed without a confirmation email.', 'letterrip' );
+	}
+
+	/** Keep the wording of the consent boxes a new subscriber ticked. */
+	public static function agreed_to( $id, $wording ) {
+		global $wpdb;
+		self::flush_cache();
+		$row = self::get( (int) $id );
+		if ( ! $row ) {
+			return false;
+		}
+		$text = self::join_wording( $wording, LetterRip_Rules::STATUS_SUBSCRIBED === $row['status'] ? (string) $row['consent_text'] : '' );
+		return false !== $wpdb->update( self::table(), array( 'consent_text' => $text ), array( 'id' => (int) $id ) );
+	}
+
+	private static function join_wording( $first, $second ) {
+		return mb_substr( trim( $first . ' ' . $second ), 0, 255 );
 	}
 
 	/**
@@ -99,11 +127,28 @@ class LetterRip_Subscribers {
 				'created_at'     => current_time( 'mysql', true ),
 			)
 		);
-		return $ok ? (int) $wpdb->insert_id : 0;
+		$id = $ok ? (int) $wpdb->insert_id : 0;
+		self::announce( $id, '', $id ? $status : '' );
+		return $id;
+	}
+
+	/**
+	 * Tell the rest of the site that a saved status changed. Every write of a status ends here.
+	 * It may run inside a transaction, so a listener should only queue its work.
+	 */
+	public static function announce( $id, $before, $after ) {
+		if ( $before === $after ) {
+			return;
+		}
+		if ( LetterRip_Rules::STATUS_SUBSCRIBED === $after ) {
+			do_action( 'letterrip_subscribed', (int) $id );
+		} elseif ( LetterRip_Rules::STATUS_UNSUBSCRIBED === $after && '' !== $before ) {
+			do_action( 'letterrip_unsubscribed', (int) $id );
+		}
 	}
 
 	protected static function text( array $f, $key, $max ) {
-		return isset( $f[ $key ] ) ? substr( sanitize_text_field( (string) $f[ $key ] ), 0, $max ) : '';
+		return isset( $f[ $key ] ) ? mb_substr( sanitize_text_field( (string) $f[ $key ] ), 0, $max ) : '';
 	}
 
 	/** The free-text note: line breaks kept, no length limit. */
@@ -223,7 +268,7 @@ class LetterRip_Subscribers {
 	public static function delete( $id ) {
 		global $wpdb;
 		self::flush_cache();
-		return 0 < (int) $wpdb->query(
+		$done = 0 < (int) $wpdb->query(
 			$wpdb->prepare(
 				'DELETE s, e, o, a FROM %i s
 				LEFT JOIN %i e ON e.subscriber_id = s.id
@@ -239,6 +284,7 @@ class LetterRip_Subscribers {
 				(int) $id
 			)
 		);
+		return $done && LetterRip_Merge::forget( $id );
 	}
 
 	public static function set_status( $id, $status, $token = null ) {
@@ -263,8 +309,13 @@ class LetterRip_Subscribers {
 		if ( null !== $token ) {
 			$where['token'] = $token;
 		}
+		$before  = self::get( $id );
 		$changed = $wpdb->update( self::table(), $data, $where );
-		return null === $token ? false !== $changed : 1 === $changed;
+		$done    = null === $token ? false !== $changed : 1 === $changed;
+		if ( $done && $before ) {
+			self::announce( $id, $before['status'], $status );
+		}
+		return $done;
 	}
 
 	/** Save a normalized tag list. */
@@ -297,20 +348,32 @@ class LetterRip_Subscribers {
 		$t    = self::table();
 		$in   = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
 		$vals = array_merge( array( LetterRip_Rules::STATUS_SUBSCRIBED, current_time( 'mysql', true ), LetterRip_Rules::clean_source( $source ), self::consent_wording( LetterRip_Rules::STATUS_SUBSCRIBED, $source ) ), $ids );
-		return (int) $wpdb->query( $wpdb->prepare( "UPDATE {$t} SET status = %s, consent_at = %s, consent_source = %s, consent_text = %s, confirm_due = NULL, confirm_attempts = 0 WHERE status IN ('pending', 'imported') AND id IN ({$in})", $vals ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared -- placeholders and table name are fixed above.
+		$before = array();
+		foreach ( self::by_ids( $ids ) as $row ) {
+			if ( in_array( $row['status'], array( LetterRip_Rules::STATUS_PENDING, LetterRip_Rules::STATUS_IMPORTED ), true ) ) {
+				$before[ (int) $row['id'] ] = $row['status'];
+			}
+		}
+		$done = (int) $wpdb->query( $wpdb->prepare( "UPDATE {$t} SET status = %s, consent_at = %s, consent_source = %s, consent_text = %s, confirm_due = NULL, confirm_attempts = 0 WHERE status IN ('pending', 'imported') AND id IN ({$in})", $vals ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared -- placeholders and table name are fixed above.
+		if ( $done ) {
+			foreach ( $before as $id => $status ) {
+				self::announce( $id, $status, LetterRip_Rules::STATUS_SUBSCRIBED );
+			}
+		}
+		return $done;
 	}
 
 	/** Double opt-in done: subscribed, with the consent date and source. Clears any reopen request. */
 	public static function confirm( array $row, $source ) {
 		global $wpdb;
 		self::flush_cache();
-		return 1 === $wpdb->update(
+		$done = 1 === $wpdb->update(
 			self::table(),
 			array(
 				'status'              => LetterRip_Rules::STATUS_SUBSCRIBED,
 				'consent_at'          => current_time( 'mysql', true ),
 				'consent_source'      => LetterRip_Rules::clean_source( $source ),
-				'consent_text'        => self::consent_wording( LetterRip_Rules::STATUS_SUBSCRIBED, $source ),
+				'consent_text'        => self::join_wording( LetterRip_Rules::STATUS_PENDING === $row['status'] ? (string) ( $row['consent_text'] ?? '' ) : '', self::consent_wording( LetterRip_Rules::STATUS_SUBSCRIBED, $source ) ),
 				'reopen_requested_at' => null,
 				'confirm_due'         => null,
 				'confirm_attempts'    => 0,
@@ -325,6 +388,13 @@ class LetterRip_Subscribers {
 				'reopen_requested_at' => $row['reopen_requested_at'],
 			)
 		);
+		if ( $done && LetterRip_Rules::STATUS_UNSUBSCRIBED === $row['status'] ) {
+			LetterRip_Events::returned( (int) $row['id'] );
+		}
+		if ( $done ) {
+			self::announce( (int) $row['id'], $row['status'], LetterRip_Rules::STATUS_SUBSCRIBED );
+		}
+		return $done;
 	}
 
 	/** Keep a confirmation request until the relay accepts it or retry attempts expire. */
@@ -406,7 +476,8 @@ class LetterRip_Subscribers {
 	public static function all_emails() {
 		global $wpdb;
 		$t = self::table();
-		return (array) $wpdb->get_col( "SELECT email FROM {$t}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from LetterRip_Schema::table().
+		$own = (array) $wpdb->get_col( "SELECT email FROM {$t}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from LetterRip_Schema::table().
+		return array_merge( $own, LetterRip_Merge::emails() );
 	}
 
 	public static function count_by_status() {
@@ -441,16 +512,18 @@ class LetterRip_Subscribers {
 		return array( $sql, $vals );
 	}
 
+	/** A paused subscriber stays subscribed and is not mailed until the pause ends. */
+	private const NOT_PAUSED = '(pause_until IS NULL OR pause_until <= UTC_TIMESTAMP())';
+
 	/** Subscribed addresses only (with the tag and without the excluded tag, when given), after $after_id, oldest id first. Never any other status. */
 	public static function subscribed_after( $after_id, $limit, $tag = '', $exclude = '' ) {
 		global $wpdb;
 		$t                 = self::table();
 		list( $sql, $add ) = self::segment_clause( (string) $tag, (string) $exclude );
 		$vals              = array_merge( array( LetterRip_Rules::STATUS_SUBSCRIBED, (int) $after_id ), $add, array( (int) $limit ) );
-		return (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$t} WHERE status = %s AND id > %d AND (pause_until IS NULL OR pause_until <= UTC_TIMESTAMP()){$sql} ORDER BY id ASC LIMIT %d", $vals ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- placeholders and table name are fixed above.
+		return (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$t} WHERE status = %s AND id > %d AND " . self::NOT_PAUSED . "{$sql} ORDER BY id ASC LIMIT %d", $vals ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- placeholders and table name are fixed above.
 	}
 
-	/** Subscribed addresses, or only those in the segment. */
 	/** Subscribed addresses by consent source, most first. @return array<string,int> */
 	public static function count_by_source() {
 		global $wpdb;
@@ -462,6 +535,7 @@ class LetterRip_Subscribers {
 		return $out;
 	}
 
+	/** Subscribed addresses, or only those in the segment. */
 	public static function count_subscribed( $tag = '', $exclude = '' ) {
 		if ( '' === $tag && '' === $exclude ) {
 			return (int) self::count_by_status()[ LetterRip_Rules::STATUS_SUBSCRIBED ];
@@ -470,6 +544,14 @@ class LetterRip_Subscribers {
 		$t                 = self::table();
 		list( $sql, $add ) = self::segment_clause( (string) $tag, (string) $exclude );
 		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$t} WHERE status = %s{$sql}", array_merge( array( LetterRip_Rules::STATUS_SUBSCRIBED ), $add ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- placeholders and table name are fixed above.
+	}
+
+	/** The part of count_subscribed() that would be mailed now. */
+	public static function count_receiving( $tag = '', $exclude = '' ) {
+		global $wpdb;
+		$t                 = self::table();
+		list( $sql, $add ) = self::segment_clause( (string) $tag, (string) $exclude );
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$t} WHERE status = %s AND " . self::NOT_PAUSED . "{$sql}", array_merge( array( LetterRip_Rules::STATUS_SUBSCRIBED ), $add ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- placeholders and table name are fixed above.
 	}
 
 	/** Filtered rows for the list table. @return array{rows: array[], total: int} */

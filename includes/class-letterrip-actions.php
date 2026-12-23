@@ -18,10 +18,13 @@ class LetterRip_Actions {
 
 	/** admin-post action => handler method and the tab the redirect lands on. */
 	const ROUTES = array(
+		'correct_edition'          => array( 'do_correct_edition', 'newsletters' ),
 		'add_subscriber'           => array( 'do_add_subscriber', 'subscribers' ),
 		'edit_subscriber'          => array( 'do_edit_subscriber', 'subscribers' ),
 		'unsubscribe_subscriber'   => array( 'do_unsubscribe_subscriber', 'subscribers' ),
 		'confirm_subscriber'       => array( 'do_confirm_subscriber', 'subscribers' ),
+		'merge_subscribers'        => array( 'do_merge_subscribers', 'subscribers' ),
+		'undo_merge'               => array( 'do_undo_merge', 'subscribers' ),
 		'delete_subscriber'        => array( 'do_delete_subscriber', 'subscribers' ),
 
 		'import_csv'               => array( 'do_import_csv', 'import' ),
@@ -35,11 +38,13 @@ class LetterRip_Actions {
 		'save'                     => array( 'do_save', 'newsletters' ),
 		'trash'                    => array( 'do_trash', 'newsletters' ),
 		'restore'                  => array( 'do_restore', 'newsletters' ),
+		'restore_revision'         => array( 'do_restore_revision', 'newsletters' ),
 		'duplicate'                => array( 'do_duplicate', 'newsletters' ),
 		'reopen'                   => array( 'do_reopen', 'newsletters' ),
 		'send'                     => array( 'do_send', 'newsletters' ),
 		'test_send'                => array( 'do_test_send', 'newsletters' ),
 		'test_send_to'             => array( 'do_test_send_to', 'newsletters' ),
+		'send_one'                 => array( 'do_send_one', 'newsletters' ),
 		'save_as_template'         => array( 'do_save_as_template', 'templates' ),
 		'test_message'             => array( 'do_test_message', 'settings' ),
 		'schedule'                 => array( 'do_schedule', 'newsletters' ),
@@ -138,6 +143,8 @@ class LetterRip_Actions {
 			if ( 'subscriber_saved' === $code ) {
 				return array( 'subscriber_updated_existing', array(), array() );
 			}
+		} elseif ( $row ) {
+			return array( 'subscriber_merged', array(), array( 'sub' => 'edit', 'id' => (int) $row['id'] ) );
 		}
 		return array( 'subscriber_save_failed', array(), array( 'sub' => 'add' ) );
 	}
@@ -333,6 +340,36 @@ class LetterRip_Actions {
 		return array( -1 === $id ? 'tpl_limit' : 'tpl_name_missing', array(), array() );
 	}
 
+	/** Merge the two contacts from the compare screen. */
+	public static function do_merge_subscribers( array $req ) {
+		if ( ! self::allowed( $req, 'merge_subscribers' ) ) {
+			return self::forbidden();
+		}
+		list( $code, $kept ) = LetterRip_Merge::from_form( $req );
+		return array(
+			$code,
+			array(),
+			$kept ? array(
+				'sub' => 'edit',
+				'id'  => $kept,
+			) : array(),
+		);
+	}
+
+	public static function do_undo_merge( array $req ) {
+		if ( ! self::allowed( $req, 'undo_merge' ) ) {
+			return self::forbidden();
+		}
+		return array(
+			LetterRip_Merge::undo( isset( $req['merge'] ) ? (int) $req['merge'] : 0 ),
+			array(),
+			array(
+				'sub' => 'edit',
+				'id'  => isset( $req['id'] ) ? (int) $req['id'] : 0,
+			),
+		);
+	}
+
 	public static function do_delete_subscriber( array $req ) {
 		if ( ! self::allowed( $req, 'delete_subscriber' ) ) {
 			return self::forbidden();
@@ -365,23 +402,33 @@ class LetterRip_Actions {
 		if ( ! self::allowed( $req, 'save' ) ) {
 			return self::forbidden();
 		}
-		$id    = isset( $req['id'] ) ? (int) $req['id'] : 0;
+		$id     = isset( $req['id'] ) ? (int) $req['id'] : 0;
+		$body   = self::field( $req, 'body' );
+		$blocks = null;
+		$failed = false;
+		if ( array_key_exists( 'blocks', $req ) ) {
+			$old    = $id ? LetterRip_Store::get( $id ) : null;
+			$list   = LetterRip_Blocks::clean( self::field( $req, 'blocks' ) );
+			$body   = LetterRip_Blocks::render( $list, LetterRip_Blocks::decode( $old['blocks'] ?? '' ), $failed );
+			$blocks = wp_json_encode( $list );
+		}
 		$saved = LetterRip_Store::save(
 			$id,
 			self::field( $req, 'subject' ),
-			self::field( $req, 'body' ),
+			$body,
 			self::field( $req, 'template' ),
 			self::field( $req, 'target_tag' ),
 			self::field( $req, 'exclude_tag' ),
 			array_key_exists( 'email_layout', $req ) ? self::field( $req, 'email_layout' ) : LetterRip_Email_Layout::DEFAULT_LAYOUT,
-			array_key_exists( 'footer_html', $req ) ? self::field( $req, 'footer_html' ) : null
+			array_key_exists( 'footer_html', $req ) ? self::field( $req, 'footer_html' ) : null,
+			$blocks
 		);
 		if ( $saved ) {
 			if ( array_key_exists( 'web_edition_field', $req ) ) {
 				LetterRip_Editions::want( $saved, ! empty( $req['web_edition'] ) );
 			}
 			return array(
-				'nl_saved',
+				$failed ? 'nl_saved_feed' : 'nl_saved',
 				array(),
 				array(
 					'nl' => 'edit',
@@ -418,6 +465,20 @@ class LetterRip_Actions {
 			return array( 'nl_web_failed', array(), $extra );
 		}
 		return array( LetterRip_Editions::publish( $id ) ? 'nl_web_published' : 'nl_web_failed', array(), $extra );
+	}
+
+	/** Save a correction to the web page of a sent issue. Nothing is mailed. */
+	public static function do_correct_edition( array $req ) {
+		if ( ! self::allowed( $req, 'correct_edition' ) ) {
+			return self::forbidden();
+		}
+		$id    = isset( $req['id'] ) ? (int) $req['id'] : 0;
+		$extra = array(
+			'nl' => 'edit',
+			'id' => $id,
+		);
+		$done  = LetterRip_Editions::correct( $id, sanitize_text_field( $req['title'] ?? '' ), (string) ( $req['body'] ?? '' ) );
+		return array( $done ? 'nl_web_corrected' : 'nl_web_failed', array(), $extra );
 	}
 
 	/** A newsletter draft from one published post: its title, its excerpt, and a Read more link. */
@@ -462,6 +523,22 @@ class LetterRip_Actions {
 		}
 		$id = isset( $req['id'] ) ? (int) $req['id'] : 0;
 		return array( $id && LetterRip_Store::restore( $id ) ? 'nl_restored' : 'nl_missing', array(), array() );
+	}
+
+	/** Put an earlier version of a draft back. */
+	public static function do_restore_revision( array $req ) {
+		if ( ! self::allowed( $req, 'restore_revision' ) ) {
+			return self::forbidden();
+		}
+		$id = isset( $req['id'] ) ? (int) $req['id'] : 0;
+		return array(
+			LetterRip_Revisions::restore( $id, isset( $req['rev'] ) ? (int) $req['rev'] : 0 ) ? 'nl_version_restored' : 'nl_version_failed',
+			array(),
+			array(
+				'nl' => 'edit',
+				'id' => $id,
+			),
+		);
 	}
 
 	public static function do_trash( array $req ) {
@@ -697,6 +774,51 @@ class LetterRip_Actions {
 				'id' => $id,
 			),
 		);
+	}
+
+	/**
+	 * A sent newsletter's screen: send it to one address. A new address is added as
+	 * pending, so the unsubscribe link works and later newsletters skip it.
+	 */
+	public static function do_send_one( array $req ) {
+		if ( ! self::allowed( $req, 'send_one' ) ) {
+			return self::forbidden();
+		}
+		$id  = isset( $req['id'] ) ? (int) $req['id'] : 0;
+		$row = $id ? LetterRip_Store::get( $id ) : null;
+		if ( ! $row || ! empty( $row['trashed'] ) || ! in_array( $row['status'], array( 'sent', 'partial' ), true ) ) {
+			return array( 'nl_missing', array(), array() );
+		}
+		$back  = array(
+			'nl' => 'view',
+			'id' => $id,
+		);
+		$email = LetterRip_Rules::normalize_email( self::field( $req, 'to' ) );
+		if ( '' === $email ) {
+			return array( 'send_one_invalid', array(), $back );
+		}
+		$subscriber = LetterRip_Subscribers::find_by_email( $email );
+		$added      = false;
+		if ( ! $subscriber ) {
+			$added      = LetterRip_Subscribers::add( array( 'email' => $email ), LetterRip_Rules::STATUS_PENDING, 'admin' ) > 0;
+			$subscriber = LetterRip_Subscribers::find_by_email( $email );
+		}
+		if ( ! $subscriber ) {
+			return array( 'send_one_failed', array(), $back );
+		}
+		// A merged address resolves to the contact that absorbed it. Don't mail a different address.
+		if ( $email !== $subscriber['email'] ) {
+			return array( 'send_one_merged', array(), $back );
+		}
+		if ( ! LetterRip_Bounce::can_mark( $subscriber['status'] ) ) {
+			return array( 'send_one_blocked', array(), $back );
+		}
+		if ( ! LetterRip_Sender::send( $row, $subscriber ) ) {
+			return array( self::mail_failure_code( 'send_one_failed' ), array(), $back );
+		}
+		// Keeps the automatic latest-issue email from sending this one again when they subscribe.
+		LetterRip_Events::record( 'latest_issue', (int) $subscriber['id'], $id );
+		return array( $added ? 'send_one_added' : 'send_one_sent', array(), $back );
 	}
 
 	/** Newsletters list row action: save the newsletter's subject and text as a template, then open it. */

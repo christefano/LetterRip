@@ -1,0 +1,13 @@
+#letterrip-composer { max-width: 720px; }
+.letterrip-blocks { list-style: none; margin: 0 0 12px; padding: 0; }
+.letterrip-block { margin: 0 0 10px; border: 1px solid #c3c4c7; background: #fff; }
+.letterrip-block-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid #dcdcde; background: #f6f7f7; }
+.letterrip-block-handle { cursor: move; color: #50575e; }
+.letterrip-block-buttons { margin-left: auto; }
+.letterrip-block-settings { padding: 10px; }
+.letterrip-block-settings textarea { width: 100%; }
+.letterrip-block-settings .regular-text { width: 100%; max-width: 420px; }
+.letterrip-block-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 14px; }
+.letterrip-block-placeholder { height: 48px; margin: 0 0 10px; border: 2px dashed #2271b1; list-style: none; }
+.letterrip-composer-add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.letterrip-composer-status { min-height: 1.5em; margin: 0 0 8px; }

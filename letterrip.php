@@ -2,13 +2,12 @@
 /**
  * Plugin Name: LetterRip
  * Description: Write and send email newsletters, manage subscribers, and publish signup forms in WordPress.
- * Version: 1.0.0
+ * Version: 1.1.0
  * Requires at least: 6.7
  * Requires PHP: 7.4
  * Author: Christefano Reyes
  * License: GPL-2.0-or-later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
- * Update URI: false
  * Text Domain: letterrip
  *
  * @package LetterRip
@@ -20,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'LETTERRIP_VERSION', '1.0.0' );
+define( 'LETTERRIP_VERSION', '1.1.0' );
 define( 'LETTERRIP_PATH', plugin_dir_path( __FILE__ ) );
 define( 'LETTERRIP_URL', plugin_dir_url( __FILE__ ) );
 define( 'LETTERRIP_BASENAME', plugin_basename( __FILE__ ) );

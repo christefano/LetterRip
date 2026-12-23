@@ -27,6 +27,7 @@ class LetterRip_Admin {
 			add_action( 'admin_post_letterrip_newsletter_' . $name, array( __CLASS__, 'dispatch' ) );
 		}
 		add_action( 'admin_post_letterrip_newsletter_export', array( __CLASS__, 'export' ) );
+		add_action( 'admin_post_letterrip_newsletter_export_reports', array( __CLASS__, 'export_reports' ) );
 		add_action( 'admin_page_access_denied', array( __CLASS__, 'redirect_legacy_page' ) );
 		add_action( 'admin_init', array( __CLASS__, 'bulk' ) );
 		add_action( 'admin_bar_menu', array( __CLASS__, 'toolbar' ), 80 ); // After the + New menu (priority 70) exists.
@@ -43,6 +44,22 @@ class LetterRip_Admin {
 	public static function toolbar( $bar ) {
 		if ( ! current_user_can( self::CAP ) || self::legacy_menu_active() ) {
 			return;
+		}
+		$issue = is_singular( LetterRip_Editions::TYPE ) ? LetterRip_Editions::issue_id( get_queried_object_id() ) : 0;
+		if ( $issue ) {
+			$bar->add_node(
+				array(
+					'id'    => 'letterrip-edit-edition',
+					'title' => __( 'Edit edition', 'letterrip' ),
+					'href'  => self::url(
+						array(
+							'tab' => 'newsletters',
+							'nl'  => 'edit',
+							'id'  => $issue,
+						)
+					),
+				)
+			);
 		}
 		$bar->add_node(
 			array(
@@ -124,7 +141,7 @@ class LetterRip_Admin {
 		if ( ! is_string( $action ) ) {
 			return; // An array value (action[]=x) does nothing.
 		}
-		$own = array( 'send_confirmation', 'mark_subscribed', 'export_selected' );
+		$own = array( 'send_confirmation', 'mark_subscribed', 'export_selected', 'merge' );
 		if ( ! in_array( $action, $own, true ) && ! isset( LetterRip_Bulk::HANDLERS[ $action ] ) ) {
 			return;
 		}
@@ -134,6 +151,13 @@ class LetterRip_Admin {
 				self::stream_csv( LetterRip_Bulk::csv( LetterRip_Subscribers::by_ids( $ids ) ), 'newsletter-subscribers-selected-' );
 			}
 			$res = array( null === $ids ? 'forbidden' : 'bulk_none', array() );
+		} elseif ( 'merge' === $action ) {
+			$ids = LetterRip_Bulk::selected( (array) $req );
+			if ( $ids && 2 === count( $ids ) ) {
+				wp_safe_redirect( self::url( array( 'tab' => 'subscribers' ) + LetterRip_Merge::screen_args( $ids ) ) );
+				exit;
+			}
+			$res = array( null === $ids ? 'forbidden' : 'merge_pick_two', array() );
 		} elseif ( 'mark_subscribed' === $action ) {
 			$res = LetterRip_Actions::do_mark_subscribed( (array) $req );
 		} elseif ( 'send_confirmation' === $action ) {
@@ -172,12 +196,13 @@ class LetterRip_Admin {
 		add_menu_page( $label, $label, self::CAP, self::PAGE, array( __CLASS__, 'render' ), 'dashicons-email-alt' );
 	}
 
-	/** Add Newsletters and Settings links to the plugin's description on the Plugins screen. */
+	/** Add Newsletters, Subscribers, and Settings links to the plugin's description on the Plugins screen. */
 	public static function row_meta( $links, $file ) {
 		if ( LETTERRIP_BASENAME !== $file || ! current_user_can( self::CAP ) ) {
 			return $links;
 		}
 		$links[] = '<a href="' . esc_url( self::url( array( 'tab' => 'newsletters' ) ) ) . '">' . esc_html__( 'Newsletters', 'letterrip' ) . '</a>';
+		$links[] = '<a href="' . esc_url( self::url( array( 'tab' => 'subscribers' ) ) ) . '">' . esc_html__( 'Subscribers', 'letterrip' ) . '</a>';
 		$links[] = '<a href="' . esc_url( self::url( array( 'tab' => 'settings' ) ) ) . '">' . esc_html__( 'Settings', 'letterrip' ) . '</a>';
 		return $links;
 	}
@@ -187,6 +212,7 @@ class LetterRip_Admin {
 			'newsletters' => __( 'Newsletters', 'letterrip' ),
 			'subscribers' => __( 'Subscribers', 'letterrip' ),
 			'fields'      => __( 'Fields', 'letterrip' ),
+			'reports'     => __( 'Reports', 'letterrip' ),
 			'templates'   => __( 'Templates', 'letterrip' ),
 			'import'      => __( 'Import', 'letterrip' ),
 			'settings'    => __( 'Settings', 'letterrip' ),
@@ -258,6 +284,20 @@ class LetterRip_Admin {
 				$last = (int) $row['id'];
 			}
 		} while ( count( $rows ) === 250 );
+		exit;
+	}
+
+	/** Stream every report row as CSV. A refused request goes back with the notification. */
+	public static function export_reports() {
+		$req = wp_unslash( $_REQUEST ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- checked next.
+		if ( ! LetterRip_Actions::allowed( (array) $req, 'export_reports' ) ) {
+			wp_safe_redirect( self::url( array_merge( array( 'tab' => 'reports' ), LetterRip_Notices::query( 'forbidden' ) ) ) );
+			exit;
+		}
+		nocache_headers();
+		header( 'Content-Type: text/csv; charset=utf-8' );
+		header( 'Content-Disposition: attachment; filename="newsletter-reports-' . gmdate( 'Ymd' ) . '.csv"' );
+		echo LetterRip_Screen_Tools::report_csv(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CSV encoding protects spreadsheet content.
 		exit;
 	}
 
