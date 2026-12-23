@@ -1,5 +1,10 @@
 ## Changelog
 
+### 1.1.1
+
+- Replace "Edit and resend" with "Duplicate", which opens the copy in the editor. The sent newsletter and its counts are no longer reset.
+- "Restore as sent" repairs a newsletter that "Edit and resend" turned back into a draft.
+
 ### 1.1.0
 
 - Build a newsletter from blocks.

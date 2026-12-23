@@ -4,7 +4,7 @@ Tags: newsletter, email, subscribers, mailing list
 Requires at least: 6.7
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.1.0
+Stable tag: 1.1.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -29,6 +29,7 @@ You can manage subscribers, create custom fields, collect signups with double-co
 * Immediate or scheduled delivery in rate-limited batches. Temporary failures are retried. A late WP-Cron run shows a warning and a Site Health result.
 * Daylight Saving Time support.
 * Send a sent newsletter to one person who missed it.
+* Duplicate a newsletter and edit the copy. The original keeps its counts and report.
 * Optional UTM campaign tags on links to your own site.
 
 = Subscribers =
@@ -194,6 +195,11 @@ Go to Tools > Erase Personal Data. LetterRip erases the matching subscriber reco
 11. reports-growth.jpg: Growth by month on the Reports tab.
 
 == Changelog ==
+
+= 1.1.1 =
+
+* Replace "Edit and resend" with "Duplicate", which opens the copy in the editor. The sent newsletter and its counts are no longer reset.
+* "Restore as sent" repairs a newsletter that "Edit and resend" turned back into a draft.
 
 = 1.1.0 =
 

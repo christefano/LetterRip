@@ -96,8 +96,8 @@ class LetterRip_List_Table extends \WP_List_Table {
 		}
 		$actions['save_as_template'] = sprintf( '<a href="%s">%s</a>', esc_url( $link( 'save_as_template' ) ), esc_html__( 'Save as template', 'letterrip' ) );
 		$actions['nl_duplicate']     = sprintf( '<a href="%s">%s</a>', esc_url( $link( 'duplicate' ) ), esc_html__( 'Duplicate', 'letterrip' ) );
-		if ( in_array( $item['status'], array( 'sent', 'partial', 'failed' ), true ) ) {
-			$actions['nl_reopen'] = sprintf( '<a href="%s" data-letterrip-confirm="%s">%s</a>', esc_url( $link( 'reopen' ) ), esc_attr__( 'Reopen this newsletter as a draft? When you send it again, every subscriber gets it again.', 'letterrip' ), esc_html__( 'Edit and resend', 'letterrip' ) );
+		if ( 'draft' === $item['status'] && LetterRip_Events::report( $id )['sent'] ) {
+			$actions['nl_restore_sent'] = sprintf( '<a href="%s" data-letterrip-confirm="%s">%s</a>', esc_url( $link( 'restore_sent' ) ), esc_attr__( 'Restore this newsletter as sent? Changes made since it was reopened are replaced by the text that was sent.', 'letterrip' ), esc_html__( 'Restore as sent', 'letterrip' ) );
 		}
 		if ( in_array( $item['status'], array( 'draft', 'sending' ), true ) ) {
 			$actions['nl_send'] = sprintf( '<a href="%s">%s</a>', esc_url( admin_url( "admin.php?page={$page}&tab=newsletters&nl=preview&id={$id}" ) ), 'sending' === $item['status'] ? esc_html__( 'Continue sending', 'letterrip' ) : esc_html__( 'Send', 'letterrip' ) );

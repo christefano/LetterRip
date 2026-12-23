@@ -20,6 +20,7 @@ You can manage subscribers, create custom fields, collect signups with double-co
 - Immediate or scheduled delivery in rate-limited batches. Temporary failures are retried. A late WP-Cron run shows a warning and a Site Health result.
 - Daylight Saving Time support.
 - Send a sent newsletter to one person who missed it.
+- Duplicate a newsletter and edit the copy. The original keeps its counts and report.
 - Optional UTM campaign tags on links to your own site.
 
 **Subscribers**

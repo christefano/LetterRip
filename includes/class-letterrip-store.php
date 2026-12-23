@@ -94,10 +94,10 @@ class LetterRip_Store {
 	}
 
 	/**
-	 * Turn a sent, partly sent, or failed newsletter back into a draft so it can be edited and sent again.
-	 * The send counts and progress start over. The old delivery events stay in the report history.
+	 * Undo the 1.1.0 "Edit and resend": a draft with delivery events becomes sent again.
+	 * The counts come from the events, and the text from the revision that was current at the send.
 	 */
-	public static function reopen( $id ) {
+	public static function restore_sent( $id ) {
 		global $wpdb;
 		$scope = 'issue_' . (int) $id;
 		if ( ! LetterRip_Lock::acquire( $scope ) ) {
@@ -105,32 +105,41 @@ class LetterRip_Store {
 		}
 		try {
 			$row = self::get( $id );
-			if ( ! $row || ! empty( $row['trashed'] ) || ! in_array( $row['status'], array( 'sent', 'partial', 'failed' ), true ) ) {
+			if ( ! $row || ! empty( $row['trashed'] ) || 'draft' !== $row['status'] ) {
 				return false;
+			}
+			// phpcs:disable WordPress.DB.DirectDatabaseQuery -- The plugin's own tables.
+			$events = LetterRip_Events::table();
+			$sent   = $wpdb->get_row( $wpdb->prepare( "SELECT COUNT(DISTINCT subscriber_id) AS n, MAX(created_at) AS at FROM %i WHERE newsletter_id = %d AND type = 'sent'", $events, (int) $id ), ARRAY_A );
+			if ( ! $sent || ! (int) $sent['n'] ) {
+				return false;
+			}
+			$failed = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(DISTINCT subscriber_id) FROM %i WHERE newsletter_id = %d AND type = 'delivery_failed' AND subscriber_id NOT IN ( SELECT subscriber_id FROM %i WHERE newsletter_id = %d AND type = 'sent' )", $events, (int) $id, $events, (int) $id ) );
+			$revs   = LetterRip_Revisions::table();
+			$text   = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE newsletter_id = %d AND created_at <= %s ORDER BY id DESC LIMIT 1', $revs, (int) $id, $sent['at'] ), ARRAY_A );
+			if ( ! $text ) { // Sent before revisions were kept: the oldest copy is the text from before the first edit.
+				$text = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE newsletter_id = %d ORDER BY id ASC LIMIT 1', $revs, (int) $id ), ARRAY_A );
+			}
+			$data = $text ? array_intersect_key( $text, array_flip( LetterRip_Revisions::FIELDS ) ) : array();
+			if ( isset( $data['blocks'] ) && '' === $data['blocks'] ) {
+				$data['blocks'] = null;
 			}
 			return (bool) $wpdb->update(
 				self::table(),
-				array(
-					'status'             => 'draft',
-					'recipient_count'    => 0,
-					'sent_count'         => 0,
-					'failed_count'       => 0,
-					'last_subscriber_id' => 0,
-					'in_flight_id'       => 0,
-					'retry_count'        => 0,
-					'retry_at'           => null,
-					'paused'             => 0,
-					'previewed_at'       => null,
-					'send_at'            => null,
-					'sent_at'            => null,
-					'sent_links'         => wp_json_encode( LetterRip_Tracking::links_for( $row ) ), // Delivered mail keeps its link numbers.
-					'updated_at'         => current_time( 'mysql', true ),
+				$data + array(
+					'status'          => $failed ? 'partial' : 'sent',
+					'sent_count'      => (int) $sent['n'],
+					'failed_count'    => $failed,
+					'recipient_count' => (int) $sent['n'] + $failed,
+					'sent_at'         => $sent['at'],
+					'updated_at'      => current_time( 'mysql', true ),
 				),
 				array(
 					'id'     => (int) $id,
-					'status' => $row['status'],
+					'status' => 'draft',
 				)
 			);
+			// phpcs:enable WordPress.DB.DirectDatabaseQuery
 		} finally {
 			LetterRip_Lock::release( $scope );
 		}

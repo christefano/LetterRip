@@ -40,7 +40,7 @@ class LetterRip_Actions {
 		'restore'                  => array( 'do_restore', 'newsletters' ),
 		'restore_revision'         => array( 'do_restore_revision', 'newsletters' ),
 		'duplicate'                => array( 'do_duplicate', 'newsletters' ),
-		'reopen'                   => array( 'do_reopen', 'newsletters' ),
+		'restore_sent'             => array( 'do_restore_sent', 'newsletters' ),
 		'send'                     => array( 'do_send', 'newsletters' ),
 		'test_send'                => array( 'do_test_send', 'newsletters' ),
 		'test_send_to'             => array( 'do_test_send_to', 'newsletters' ),
@@ -559,31 +559,33 @@ class LetterRip_Actions {
 		return array( LetterRip_Store::trash( $id ) ? 'nl_trashed' : 'nl_missing', array(), array() );
 	}
 
-	/** Newsletters list: reopen a sent newsletter as a draft to edit and send again. */
-	public static function do_reopen( array $req ) {
-		if ( ! self::allowed( $req, 'reopen' ) ) {
+	/** Newsletters: put a reopened draft back to the newsletter that was sent. */
+	public static function do_restore_sent( array $req ) {
+		if ( ! self::allowed( $req, 'restore_sent' ) ) {
 			return self::forbidden();
 		}
 		$id = isset( $req['id'] ) ? (int) $req['id'] : 0;
-		if ( $id && LetterRip_Store::reopen( $id ) ) {
-			return array(
-				'nl_reopened',
-				array(),
-				array(
-					'nl' => 'edit',
-					'id' => $id,
-				),
-			);
-		}
-		return array( 'nl_reopen_failed', array(), array() );
+		return array( $id && LetterRip_Store::restore_sent( $id ) ? 'nl_restored_sent' : 'nl_restore_sent_failed', array(), array() );
 	}
 
+	/** Copy a newsletter and open the copy in the editor. */
 	public static function do_duplicate( array $req ) {
 		if ( ! self::allowed( $req, 'duplicate' ) ) {
 			return self::forbidden();
 		}
 		$id = isset( $req['id'] ) ? (int) $req['id'] : 0;
-		return array( $id && LetterRip_Store::duplicate( $id ) ? 'nl_duplicated' : 'nl_missing', array(), array() );
+		$copy = $id ? LetterRip_Store::duplicate( $id ) : 0;
+		if ( ! $copy ) {
+			return array( 'nl_missing', array(), array() );
+		}
+		return array(
+			'nl_duplicated',
+			array(),
+			array(
+				'nl' => 'edit',
+				'id' => $copy,
+			),
+		);
 	}
 
 	public static function do_send( array $req ) {

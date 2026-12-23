@@ -335,7 +335,7 @@ class LetterRip_Screen_Newsletters {
 				/* translators: %d: recipients whose messages failed or whose delivery could not be confirmed. */
 				echo '<p>' . esc_html( sprintf( __( 'Failed or unconfirmed deliveries: %d.', 'letterrip' ), (int) $row['failed_count'] ) ) . '</p>';
 			}
-			echo '<p><a class="button" data-letterrip-confirm="' . esc_attr__( 'Reopen this newsletter as a draft? When you send it again, every subscriber gets it again.', 'letterrip' ) . '" href="' . esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=letterrip_newsletter_reopen&id=' . (int) $id ), LetterRip_Actions::nonce_name( 'reopen' ) ) ) . '">' . esc_html__( 'Edit and resend', 'letterrip' ) . '</a></p>';
+			echo '<p><a class="button" href="' . esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=letterrip_newsletter_duplicate&id=' . (int) $id ), LetterRip_Actions::nonce_name( 'duplicate' ) ) ) . '">' . esc_html__( 'Duplicate', 'letterrip' ) . '</a></p>';
 			if ( in_array( $row['status'], array( 'sent', 'partial' ), true ) ) {
 				self::send_one_form( (int) $id );
 			}
